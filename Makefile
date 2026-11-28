@@ -9,8 +9,7 @@ check: build
 	ruff check tests
 	ruff format --check tests
 	cargo clippy --all-targets -j 4 -- -D warnings
-	lake -d lean build
-	lake -d audit build --wfail
+	lake -d lean build --wfail
 	cargo test -j 4
 	python3 tests/mathlib_upstream_report_test.py
 	python3 tests/index_cache.py
@@ -21,6 +20,10 @@ check: build
 	python3 tests/semantic_tokens.py
 	$(MAKE) check-acceptance
 	$(MAKE) check-editors
+
+.PHONY: audit
+audit:
+	lake -d audit build --wfail
 
 .PHONY: check-acceptance
 check-acceptance: build

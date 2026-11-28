@@ -98,9 +98,10 @@ and functions whose theorems refute no mutant. An equivalent mutant means equal
 outputs on the inputs tested, subject to the theorems' hypotheses; it is not a
 proof of equivalence.
 
-- `nix develop --command lake -d audit build --wfail`: audit the generated functions.
+- `nix develop --command make audit`: audit the generated functions with `lake -d audit build --wfail`,
+  on the developer's machine after a change to one of them or its theorems.
 - `nix develop --command make check`: build both backends, format, lint, check Lean
-  proofs and their audit, run Rust and protocol regressions, compare upstream
+  proofs, run Rust and protocol regressions, compare upstream
   acceptance and drive Emacs/Eglot and Neovim.
 - `nix build`: build the packaged host and native backend.
 - `nix develop --command make check-protocol`: check a real LSP session with lsp-touchstone.

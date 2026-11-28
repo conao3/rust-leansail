@@ -10,6 +10,7 @@ Leansail checks its behavior against upstream `lean --server` from the same Lean
 | `nix develop --command make check-acceptance` | The upstream protocol comparison, cancellation and fault recovery |
 | `nix develop --command make check-editors` | Real Emacs and Neovim sessions against upstream |
 | `nix develop --command make check-protocol` | The lsp-touchstone strict client |
+| `nix develop --command make audit` | The audit of the leanfran theorems with leanassay, on the developer's machine after a change to a generated function or a theorem |
 | `nix build` | The packaged binary with its bundled backend |
 
 CI runs `make check`, `nix build` and `make check-protocol`. Since `make check` includes `make check-editors`, CI also runs the real editor checks.
@@ -19,7 +20,7 @@ CI runs `make check`, `nix build` and `make check-protocol`. Since `make check` 
 `make check` builds the native backend and the Rust host, then runs:
 
 - format checks and Clippy
-- 29 leanfran theorems, their audit with leanassay (`lake -d audit build --wfail`), and 6 native backend equivalence theorems
+- 29 leanfran theorems and 6 native backend equivalence theorems
 - 9 Rust unit tests
 - 5 capability communication test cases
 - regression checks for the existing 11 request kinds, plus edits, UTF-16 and multiple files

@@ -32,6 +32,8 @@ It answers the slow requests faster on large projects. On Mathlib, repeated docu
 
 Leansail supports Lean 4.35.0 only. Its backend embeds `Lean.Server` from that release, so start it in Lean 4.35.0 projects. The Nix flake builds for x86_64-linux and aarch64-darwin, and CI runs on Linux.
 
+The name pairs `Lean` with a 4-letter English word (`sail`, from sailing-ship terminology), matching the naming pattern of its sibling Rust tools for Lean 4 ([Leankeel](https://github.com/conao3/rust-leankeel) and [Leanwake](https://github.com/conao3/rust-leanwake)).
+
 ## Highlights
 
 Numbers below are medians for `IntegralEqImproper.lean` in Mathlib v4.35.0 with 3 documents open, on an Intel Core i5-8400 (6 cores). Ratios are upstream / Leansail, so higher is better for Leansail.

@@ -5,7 +5,7 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     flake-parts.url = "github:hercules-ci/flake-parts";
     treefmt-nix.url = "github:numtide/treefmt-nix";
-    leanfran.url = "github:conao3/lean-leanfran/38b96a4350d38eb51ec69a645f816be766859970";
+    leanfran.url = "github:conao3/lean-leanfran/a59b4f483e1bf7053f8391d978d5236a841c6939";
     leanfran.inputs.nixpkgs.follows = "nixpkgs";
     touchstone.url = "github:conao3/rust-lsp-touchstone/a061479ac556770b4063644fb1f10f15e12af089";
     touchstone.inputs.nixpkgs.follows = "nixpkgs";

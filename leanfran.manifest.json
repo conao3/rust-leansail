@@ -1,0 +1,38 @@
+{
+  "format": "leanfran-manifest",
+  "version": 1,
+  "languages": {
+    "rust": {
+      "compiler": "8/4.35.0",
+      "require": [],
+      "inputs": "",
+      "blocks": [
+        {
+          "name": "leansail::capabilities::model",
+          "source": "src/capabilities.rs",
+          "hash": "648ea288ab00a4381748bfe2ab19d3967b1691799dfe687a3b8b951ca4ab2ddc",
+          "files": [".leanfran/rust/cache/648ea288ab00a4381748bfe2ab19d3967b1691799dfe687a3b8b951ca4ab2ddc.rs"]
+        },
+        {
+          "name": "leansail::index_cache::model",
+          "source": "src/index_cache.rs",
+          "hash": "d3f25a09028dd1e6fe4521af4d6191736aa2e135efee89cd3eaed85eb24fb289",
+          "files": [".leanfran/rust/cache/d3f25a09028dd1e6fe4521af4d6191736aa2e135efee89cd3eaed85eb24fb289.rs"]
+        },
+        {
+          "name": "leansail::lifecycle::model",
+          "source": "src/lifecycle.rs",
+          "hash": "dfec4cb22a5f61e445aa1c8c073722e29937eb67baaa5211705e5ad48aa2b3da",
+          "files": [".leanfran/rust/cache/dfec4cb22a5f61e445aa1c8c073722e29937eb67baaa5211705e5ad48aa2b3da.rs"]
+        },
+        {
+          "name": "leansail::recovery::model",
+          "source": "src/recovery.rs",
+          "hash": "9d5d04ab96b836df2149d5de94bfb04c091d903befbe88bb2c53ab7871f511e2",
+          "files": [".leanfran/rust/cache/9d5d04ab96b836df2149d5de94bfb04c091d903befbe88bb2c53ab7871f511e2.rs"]
+        }
+      ],
+      "files": []
+    }
+  }
+}

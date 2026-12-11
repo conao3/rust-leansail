@@ -110,6 +110,35 @@ def session(case, capabilities, forwarded, prefix=()):
             process.wait()
 
 
+def pid1_prefix():
+    if sys.platform != "linux":
+        return None
+    for prefix in (
+        ["unshare", "--pid", "--fork", "--map-root-user"],
+        [
+            "sudo",
+            "-n",
+            "--preserve-env=CAPABILITY_CASE,PATH",
+            "unshare",
+            "--pid",
+            "--fork",
+        ],
+    ):
+        try:
+            probe = subprocess.run(
+                [*prefix, "true"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+        except OSError:
+            continue
+        if probe.returncode == 0:
+            return prefix
+    return None
+
+
 def main():
     if sys.argv[1:] == ["--server"]:
         backend()
@@ -144,13 +173,8 @@ def main():
                 "dynamicRegistration"
             ] = False
         session(case, capabilities, forwarded)
-    if sys.platform == "linux":
-        session(
-            "missing",
-            {},
-            [],
-            prefix=["unshare", "--pid", "--fork", "--map-root-user"],
-        )
+    if prefix := pid1_prefix():
+        session("missing", {}, [], prefix=prefix)
     print("capability 交渉と backend への代理応答: 5 ケース成功")
 
 

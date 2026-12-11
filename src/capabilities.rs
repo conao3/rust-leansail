@@ -120,7 +120,7 @@ impl Capabilities {
                 Action::Reply(json!({"jsonrpc":"2.0", "id":id, "result":null}))
             }
             model::Decision::Unsupported => Action::Reply(json!({"jsonrpc":"2.0", "id":id,
-                "error":{"code":-32601, "message":"クライアントが動的登録への対応を宣言していません"}})),
+                "error":{"code":-32601, "message":"Client did not declare dynamic registration support"}})),
         }
     }
 }
@@ -182,6 +182,10 @@ mod tests {
         };
         assert_eq!(reply["id"], 7);
         assert_eq!(reply["error"]["code"], -32601);
+        assert_eq!(
+            reply["error"]["message"],
+            "Client did not declare dynamic registration support"
+        );
         let supported = Capabilities::new(
             json!({"workspace":{"didChangeWatchedFiles":{"dynamicRegistration":true}}}),
         );

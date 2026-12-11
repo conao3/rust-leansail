@@ -171,7 +171,7 @@ def installHandlers (useCache : Bool) : IO Unit := do
   if useCache then
     let method := "textDocument/completion"
     let some original ← lookupLspRequestHandler method
-      | throw <| IO.userError s!"上流ハンドラーが見つかりません: {method}"
+      | throw <| IO.userError s!"Missing upstream handler: {method}"
     requestHandlers.modify (·.insert method { original with handle := Leansail.Completion.handleCompletion })
     let method := "textDocument/documentHighlight"
     let some original ← lookupLspRequestHandler method
@@ -180,7 +180,7 @@ def installHandlers (useCache : Bool) : IO Unit := do
     requestHandlers.modify (·.insert method { original with handle := cachedHighlight original cache })
     let method := "textDocument/semanticTokens/full"
     let some original ← lookupStatefulLspRequestHandler method
-      | throw <| IO.userError s!"上流ハンドラーが見つかりません: {method}"
+      | throw <| IO.userError s!"Missing upstream handler: {method}"
     let cache ← Std.Mutex.new ({} : SemanticCache)
     let onDidChange := fun params => do
       cache.atomically do

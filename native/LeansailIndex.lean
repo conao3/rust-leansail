@@ -12,7 +12,7 @@ def inspectIndexCache (helper : String) (manifest : Json) (commit := false) : IO
     args := if commit then #["index-cache", "--commit"] else #["index-cache"]
   } (some manifest.compress)
   if output.exitCode != 0 then
-    throw <| IO.userError s!"索引キャッシュの検証が失敗しました: {output.stderr}"
+    throw <| IO.userError s!"Index cache verification failed: {output.stderr}"
   IO.ofExcept (Json.parse output.stdout)
 
 def loadIndexSnapshot (path : System.FilePath) (referenceData : Std.Mutex ReferenceData) : IO Unit := do
@@ -40,7 +40,7 @@ def startLoadingIndex (referenceData : Std.Mutex ReferenceData) : IO Unit := do
       leansailTrace "cache_checked"
       pure (some cached)
     catch error =>
-      IO.eprintln s!"索引キャッシュを検証できません: {error}"
+      IO.eprintln s!"Failed to verify index cache: {error}"
       pure none
     if let some cached := cached? then
       if (← IO.ofExcept (cached.getObjValAs? Bool "valid")) then
@@ -57,7 +57,7 @@ def startLoadingIndex (referenceData : Std.Mutex ReferenceData) : IO Unit := do
           set (← rd.modifyReferencesM (·.addIlean path ilean))
       catch error =>
         failures := failures + 1
-        IO.eprintln s!"索引ファイルを読み込めません: {path}: {error}"
+        IO.eprintln s!"Failed to load index file: {path}: {error}"
     let ileans ← referenceData.atomically do
       return (← get).references.ileans
     let symbols := Leansail.prepareSymbolCache ileans
@@ -79,7 +79,7 @@ def startLoadingIndex (referenceData : Std.Mutex ReferenceData) : IO Unit := do
             else
               IO.FS.removeFile temporary
           catch error =>
-            IO.eprintln s!"索引キャッシュを保存できません: {error}"
+            IO.eprintln s!"Failed to save index cache: {error}"
         pure ()
   referenceData.atomically do
     modify fun rd => { rd with loadingTask := task.mapCheap fun _ => () }

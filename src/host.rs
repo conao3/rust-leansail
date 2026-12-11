@@ -105,15 +105,15 @@ fn backend_disconnected(
 ) -> io::Result<i32> {
     for id in pending {
         let reply = json!({"jsonrpc":"2.0", "id":id,
-            "error":{"code":-32603,"message":"native Lean backend との接続が終了しました"}});
+            "error":{"code":-32603,"message":"Connection to the native Lean backend closed"}});
         framing::write(stdout, &serde_json::to_vec(&reply)?)?;
     }
     let notification = json!({"jsonrpc":"2.0", "method":"window/showMessage",
-        "params":{"type":1,"message":"native Lean backend との接続が終了しました。言語サーバーを再起動してください"}});
+        "params":{"type":1,"message":"Connection to the native Lean backend closed. Restart the language server."}});
     framing::write(stdout, &serde_json::to_vec(&notification)?)?;
     Err(io::Error::new(
         io::ErrorKind::UnexpectedEof,
-        "exit の前に native Lean backend との接続が終了しました",
+        "connection to the native Lean backend closed before exit",
     ))
 }
 

@@ -87,7 +87,7 @@ impl Recovery {
                 model::ResponseDecision::Modified => -32801,
             };
             return Some(json!({"jsonrpc":"2.0", "id":pending.id,
-                "error":{"code":code,"message":"要求が取り消されたか、文書が変更されました"}}));
+                "error":{"code":code,"message":"Request was cancelled or the document changed"}}));
         }
         if message["method"] != "$/lean/fileProgress" {
             return None;
@@ -195,11 +195,13 @@ mod tests {
                 .server(&json!({"id":7,"result":"current"}))
                 .is_none()
         );
+        let cancelled = recovery
+            .server(&json!({"id":"7","result":"obsolete"}))
+            .unwrap();
+        assert_eq!(cancelled["error"]["code"], -32800);
         assert_eq!(
-            recovery
-                .server(&json!({"id":"7","result":"obsolete"}))
-                .unwrap()["error"]["code"],
-            -32800
+            cancelled["error"]["message"],
+            "Request was cancelled or the document changed"
         );
         assert_eq!(recovery.fail_pending().count(), 0);
     }

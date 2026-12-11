@@ -46,7 +46,7 @@ leanfran::lean! {
 fn string<'a>(value: &'a Value, key: &str) -> io::Result<&'a str> {
     value[key]
         .as_str()
-        .ok_or_else(|| io::Error::other(format!("索引キャッシュの {key} が文字列ではありません")))
+        .ok_or_else(|| io::Error::other(format!("index cache field {key} is not a string")))
 }
 
 fn hash_file(path: &Path) -> io::Result<String> {
@@ -81,13 +81,13 @@ pub fn run(commit: bool) -> io::Result<i32> {
     let toolchain = string(&input, "toolchain")?;
     let files = input["files"]
         .as_array()
-        .ok_or_else(|| io::Error::other("索引キャッシュのファイル一覧が必要です"))?;
+        .ok_or_else(|| io::Error::other("index cache requires a file list"))?;
     let mut entries = files
         .iter()
         .map(|path| {
             let path = path
                 .as_str()
-                .ok_or_else(|| io::Error::other("索引ファイルのパスが文字列ではありません"))?;
+                .ok_or_else(|| io::Error::other("index file path is not a string"))?;
             Ok(json!([path, hash_file(Path::new(path))?]))
         })
         .collect::<io::Result<Vec<_>>>()?;
@@ -117,7 +117,7 @@ pub fn run(commit: bool) -> io::Result<i32> {
     } else if let Some(root) = std::env::var_os("XDG_CACHE_HOME") {
         PathBuf::from(root).join("leansail/index")
     } else {
-        PathBuf::from(std::env::var_os("HOME").ok_or_else(|| io::Error::other("HOME が必要です"))?)
+        PathBuf::from(std::env::var_os("HOME").ok_or_else(|| io::Error::other("HOME is required"))?)
             .join(".cache/leansail/index")
     };
     let directory = root.join(&key);

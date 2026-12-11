@@ -1,7 +1,7 @@
 use std::io::{self, BufRead, BufReader};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, SyncSender};
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -58,6 +58,7 @@ enum Event {
     Server(Vec<u8>),
     ClientClosed,
     ServerClosed,
+    WriteFailed,
     Failed(io::Error, bool),
 }
 
@@ -117,11 +118,22 @@ fn backend_disconnected(
     ))
 }
 
-fn forward(input: &mut impl io::Write, restart: Option<Value>, body: &[u8]) -> io::Result<()> {
-    if let Some(restart) = restart {
-        framing::write(input, &serde_json::to_vec(&restart)?)?;
+fn writer(mut input: impl io::Write, frames: Receiver<Vec<u8>>, events: SyncSender<Event>) {
+    for body in frames {
+        if framing::write(&mut input, &body).is_err() {
+            let _ = events.send(Event::WriteFailed);
+            return;
+        }
     }
-    framing::write(input, body)
+}
+
+fn forward(input: &Sender<Vec<u8>>, restart: Option<Value>, body: Vec<u8>) -> io::Result<bool> {
+    if let Some(restart) = restart
+        && input.send(serde_json::to_vec(&restart)?).is_err()
+    {
+        return Ok(false);
+    }
+    Ok(input.send(body).is_ok())
 }
 
 pub fn run(path: &Path) -> io::Result<i32> {
@@ -138,12 +150,13 @@ pub fn run(path: &Path) -> io::Result<i32> {
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::process::CommandExt;
+        let parent = std::process::id() as libc::pid_t;
         unsafe {
-            command.pre_exec(|| {
+            command.pre_exec(move || {
                 if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
                     return Err(io::Error::last_os_error());
                 }
-                if libc::getppid() == 1 {
+                if libc::getppid() != parent {
                     libc::_exit(1);
                 }
                 Ok(())
@@ -152,10 +165,14 @@ pub fn run(path: &Path) -> io::Result<i32> {
     }
     let mut backend = Backend(command.spawn()?);
     trace.event("backend_spawned")?;
-    let mut input = backend.0.stdin.take();
+    let backend_stdin = backend.0.stdin.take().unwrap();
     let output = backend.0.stdout.take().unwrap();
     let (events, receive) = mpsc::sync_channel(64);
+    let (writer_tx, writer_rx) = mpsc::channel();
+    let mut input = Some(writer_tx);
     let client_events = events.clone();
+    let writer_events = events.clone();
+    thread::spawn(move || writer(backend_stdin, writer_rx, writer_events));
     thread::spawn(move || pump(BufReader::new(io::stdin()), client_events, true));
     thread::spawn(move || pump(BufReader::new(output), events, false));
     let mut gate = Gate::new();
@@ -187,8 +204,8 @@ pub fn run(path: &Path) -> io::Result<i32> {
                 };
                 match gate.client(&message) {
                     Action::Forward => {
-                        if let Some(input) = input.as_mut()
-                            && forward(input, recovery.client(&message), &body).is_err()
+                        if let Some(input) = input.as_ref()
+                            && !forward(input, recovery.client(&message), body)?
                         {
                             return backend_disconnected(&mut stdout, recovery.fail_pending());
                         }
@@ -228,8 +245,8 @@ pub fn run(path: &Path) -> io::Result<i32> {
                     Action::Forward => framing::write(&mut stdout, &body)?,
                     Action::Drop => {}
                     Action::Reply(reply) => {
-                        if let Some(input) = input.as_mut()
-                            && framing::write(input, &serde_json::to_vec(&reply)?).is_err()
+                        if let Some(input) = input.as_ref()
+                            && input.send(serde_json::to_vec(&reply)?).is_err()
                         {
                             return backend_disconnected(&mut stdout, recovery.fail_pending());
                         }
@@ -245,6 +262,11 @@ pub fn run(path: &Path) -> io::Result<i32> {
                     return backend_disconnected(&mut stdout, recovery.fail_pending());
                 }
                 break;
+            }
+            Event::WriteFailed => {
+                if !gate.exited() && closed.is_none() {
+                    return backend_disconnected(&mut stdout, recovery.fail_pending());
+                }
             }
             Event::Failed(_, false) => {
                 return backend_disconnected(&mut stdout, recovery.fail_pending());

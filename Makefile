@@ -16,6 +16,7 @@ check: build
 	python3 tests/workspace_symbols.py
 	python3 tests/completion.py
 	timeout 30s python3 tests/capabilities.py
+	timeout 60s python3 tests/large_frames.py
 	python3 tests/baseline.py --lean "$$(pwd)/tests/command" --output target/session.json --samples 2 --declarations 30 --edits 2 --regression --lifecycle-check
 	python3 tests/semantic_tokens.py
 	$(MAKE) check-acceptance

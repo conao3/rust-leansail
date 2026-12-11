@@ -60,9 +60,10 @@ def backend():
     assert read(source)["method"] == "exit"
 
 
-def session(case, capabilities, forwarded):
+def session(case, capabilities, forwarded, prefix=()):
     process = subprocess.Popen(
         [
+            *prefix,
             "target/debug/leansail",
             "server",
             "run-server",
@@ -143,6 +144,13 @@ def main():
                 "dynamicRegistration"
             ] = False
         session(case, capabilities, forwarded)
+    if sys.platform == "linux":
+        session(
+            "missing",
+            {},
+            [],
+            prefix=["unshare", "--pid", "--fork", "--map-root-user"],
+        )
     print("capability 交渉と backend への代理応答: 5 ケース成功")
 
 

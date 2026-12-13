@@ -228,7 +228,7 @@ nix build
 
 `make check` builds the native backend and the Rust host, then runs format, Clippy, the Lean theorems, Rust unit tests, regression checks, `make check-acceptance` and `make check-editors`. CI runs `make check`, `nix build` and `make check-protocol`. `make bench-mathlib` and the other `bench-mathlib-*` targets measure performance on Mathlib; see [docs/mathlib-benchmark.md](docs/mathlib-benchmark.md).
 
-When you change Lean definitions, commit `lean/` and `.leanfran/cache/` together. The pinned leanfran of the development environment generates them, and Rust builds that use the cache read the generated code.
+When you change Lean definitions, commit `lean/` and `.leanfran/rust/cache/` together. The pinned leanfran of the development environment generates them, and Rust builds that use the cache read the generated code.
 
 ## License
 

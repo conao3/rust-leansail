@@ -9,7 +9,7 @@ objects and the leanfran runtime separate; communicate through LSP frames.
   additional languages.
 - Run `nix develop --command make check` and `nix build` before committing.
 - Run `nix fmt` before reviewing the staged diff.
-- Commit `lean/` and `.leanfran/cache/` whenever embedded Lean changes.
+- Commit `lean/` and `.leanfran/rust/cache/` whenever embedded Lean changes.
 - Use lsp-touchstone as a development dependency to validate real sessions;
   record remaining conformance findings honestly.
 - Keep worker isolation and the complete upstream Lean protocol as design goals.
@@ -70,7 +70,7 @@ The cache theorems protect the stored index identity:
 ## Generation and verification
 
 `cargo build` in the dev shell generates `lean/LeanRustGen/Embed/leansail/` and
-`.leanfran/cache/` from the embedded Lean blocks. Commit these generated files
+`.leanfran/rust/cache/` from the embedded Lean blocks. Commit these generated files
 with their source. The source-path hash identifies each generated module.
 
 `audit/` is a separate Lake package using Lean 4.35.0 and leanassay pinned in its

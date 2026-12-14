@@ -83,6 +83,7 @@ leanfran::lean! {
     "#
 }
 
+#[derive(Clone)]
 pub struct Capabilities(Value);
 
 impl Capabilities {

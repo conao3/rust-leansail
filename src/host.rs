@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::framing;
 use crate::gate::{Action, Gate};
-use crate::recovery::Recovery;
+use crate::recovery::{Recovery, ServerAction};
 
 struct Trace(Option<std::fs::File>);
 
@@ -53,13 +53,205 @@ impl Trace {
     }
 }
 
-enum Event {
+pub(crate) enum Event {
     Client(Vec<u8>),
     Server(Vec<u8>),
     ClientClosed,
     ServerClosed,
     WriteFailed,
     Failed(io::Error, bool),
+}
+
+pub(crate) trait BackendSink {
+    fn is_open(&self) -> bool;
+    fn send(&mut self, frame: Vec<u8>) -> bool;
+    fn close(&mut self);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Flow {
+    Continue,
+    Stop,
+}
+
+struct ChannelSink {
+    input: Option<Sender<Vec<u8>>>,
+    closed: Option<Instant>,
+}
+
+impl ChannelSink {
+    fn new(input: Sender<Vec<u8>>) -> Self {
+        Self {
+            input: Some(input),
+            closed: None,
+        }
+    }
+}
+
+impl BackendSink for ChannelSink {
+    fn is_open(&self) -> bool {
+        self.input.is_some()
+    }
+
+    fn send(&mut self, frame: Vec<u8>) -> bool {
+        self.input
+            .as_ref()
+            .is_some_and(|input| input.send(frame).is_ok())
+    }
+
+    fn close(&mut self) {
+        self.input.take();
+        self.closed = Some(Instant::now());
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Session {
+    gate: Gate,
+    recovery: Recovery,
+    closed: bool,
+}
+
+impl Session {
+    pub(crate) fn new() -> Self {
+        Self {
+            gate: Gate::new(),
+            recovery: Recovery::default(),
+            closed: false,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pending_ids(&self) -> Vec<Value> {
+        self.recovery.pending_ids()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_crashed(&self, uri: &str) -> bool {
+        self.recovery.is_crashed(uri)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn exited(&self) -> bool {
+        self.gate.exited()
+    }
+
+    pub(crate) fn handle(
+        &mut self,
+        event: Event,
+        stdout: &mut impl io::Write,
+        backend: &mut impl BackendSink,
+        trace: &mut impl FnMut(&str) -> io::Result<()>,
+    ) -> io::Result<Flow> {
+        match event {
+            Event::Client(body) => {
+                let message: Value = match serde_json::from_slice(&body) {
+                    Ok(message) => message,
+                    Err(error) => {
+                        let reply = json!({"jsonrpc":"2.0","id":null,
+                            "error":{"code":-32700,"message":error.to_string()}});
+                        framing::write(stdout, &serde_json::to_vec(&reply)?)?;
+                        return Ok(Flow::Continue);
+                    }
+                };
+                match self.gate.client(&message) {
+                    Action::Forward => {
+                        if backend.is_open()
+                            && !forward(backend, self.recovery.client(&message), body)?
+                            && !self.gate.exited()
+                            && !self.closed
+                        {
+                            return backend_disconnected(stdout, self.recovery.fail_pending());
+                        }
+                        if message.get("method").and_then(Value::as_str)
+                            == Some("textDocument/didOpen")
+                        {
+                            trace("did_open_forwarded")?;
+                        }
+                    }
+                    Action::Drop => {}
+                    Action::Reply(reply) => {
+                        framing::write(stdout, &serde_json::to_vec(&reply)?)?;
+                    }
+                }
+                if self.gate.exited() {
+                    backend.close();
+                    self.closed = true;
+                }
+            }
+            Event::Server(body) => {
+                let message: Value = match serde_json::from_slice(&body) {
+                    Ok(message) => message,
+                    Err(_) if !self.gate.exited() && !self.closed => {
+                        return backend_disconnected(stdout, self.recovery.fail_pending());
+                    }
+                    Err(_) => return Ok(Flow::Stop),
+                };
+                if message.pointer("/result/capabilities").is_some() {
+                    trace("initialize_response")?;
+                }
+                if message.get("method").and_then(Value::as_str)
+                    == Some("textDocument/publishDiagnostics")
+                {
+                    trace("publish_diagnostics")?;
+                }
+                let (reply, restart) = match self.recovery.server(&message) {
+                    ServerAction::None => (None, None),
+                    ServerAction::Rewrite(reply) => (Some(reply), None),
+                    ServerAction::Restart(restart) => (None, Some(restart)),
+                };
+                if let Some(restart) = restart
+                    && backend.is_open()
+                    && !self.gate.exited()
+                    && !self.closed
+                    && !backend.send(serde_json::to_vec(&restart)?)
+                {
+                    return backend_disconnected(stdout, self.recovery.fail_pending());
+                }
+                let body = if let Some(reply) = &reply {
+                    serde_json::to_vec(reply)?
+                } else {
+                    body
+                };
+                match self.gate.server(reply.as_ref().unwrap_or(&message)) {
+                    Action::Forward => framing::write(stdout, &body)?,
+                    Action::Drop => {}
+                    Action::Reply(reply) => {
+                        if backend.is_open()
+                            && !backend.send(serde_json::to_vec(&reply)?)
+                            && !self.gate.exited()
+                            && !self.closed
+                        {
+                            return backend_disconnected(stdout, self.recovery.fail_pending());
+                        }
+                    }
+                }
+            }
+            Event::ClientClosed => {
+                backend.close();
+                self.closed = true;
+            }
+            Event::ServerClosed => {
+                if !self.gate.exited() && !self.closed {
+                    return backend_disconnected(stdout, self.recovery.fail_pending());
+                }
+                return Ok(Flow::Stop);
+            }
+            Event::WriteFailed => {
+                if !self.gate.exited() && !self.closed {
+                    return backend_disconnected(stdout, self.recovery.fail_pending());
+                }
+            }
+            Event::Failed(_, false) => {
+                if !self.gate.exited() && !self.closed {
+                    return backend_disconnected(stdout, self.recovery.fail_pending());
+                }
+                return Ok(Flow::Stop);
+            }
+            Event::Failed(error, true) => return Err(error),
+        }
+        Ok(Flow::Continue)
+    }
 }
 
 struct Backend(Child);
@@ -103,7 +295,7 @@ fn pump(mut reader: impl BufRead, events: SyncSender<Event>, client: bool) {
 fn backend_disconnected(
     stdout: &mut impl io::Write,
     pending: impl Iterator<Item = Value>,
-) -> io::Result<i32> {
+) -> io::Result<Flow> {
     for id in pending {
         let reply = json!({"jsonrpc":"2.0", "id":id,
             "error":{"code":-32603,"message":"Connection to the native Lean backend closed"}});
@@ -127,13 +319,17 @@ fn writer(mut input: impl io::Write, frames: Receiver<Vec<u8>>, events: SyncSend
     }
 }
 
-fn forward(input: &Sender<Vec<u8>>, restart: Option<Value>, body: Vec<u8>) -> io::Result<bool> {
+fn forward(
+    backend: &mut impl BackendSink,
+    restart: Option<Value>,
+    body: Vec<u8>,
+) -> io::Result<bool> {
     if let Some(restart) = restart
-        && input.send(serde_json::to_vec(&restart)?).is_err()
+        && !backend.send(serde_json::to_vec(&restart)?)
     {
         return Ok(false);
     }
-    Ok(input.send(body).is_ok())
+    Ok(backend.send(body))
 }
 
 pub fn run(path: &Path) -> io::Result<i32> {
@@ -169,18 +365,19 @@ pub fn run(path: &Path) -> io::Result<i32> {
     let output = backend.0.stdout.take().unwrap();
     let (events, receive) = mpsc::sync_channel(64);
     let (writer_tx, writer_rx) = mpsc::channel();
-    let mut input = Some(writer_tx);
+    let mut sink = ChannelSink::new(writer_tx);
     let client_events = events.clone();
     let writer_events = events.clone();
     thread::spawn(move || writer(backend_stdin, writer_rx, writer_events));
     thread::spawn(move || pump(BufReader::new(io::stdin()), client_events, true));
     thread::spawn(move || pump(BufReader::new(output), events, false));
-    let mut gate = Gate::new();
-    let mut recovery = Recovery::default();
+    let mut session = Session::new();
     let mut stdout = io::stdout().lock();
-    let mut closed = None;
     loop {
-        if closed.is_some_and(|at: Instant| at.elapsed() > Duration::from_secs(5)) {
+        if sink
+            .closed
+            .is_some_and(|at: Instant| at.elapsed() > Duration::from_secs(5))
+        {
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
                 "backend did not stop after client EOF",
@@ -191,87 +388,10 @@ pub fn run(path: &Path) -> io::Result<i32> {
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
-        match event {
-            Event::Client(body) => {
-                let message: Value = match serde_json::from_slice(&body) {
-                    Ok(message) => message,
-                    Err(error) => {
-                        let reply = json!({"jsonrpc":"2.0","id":null,
-                            "error":{"code":-32700,"message":error.to_string()}});
-                        framing::write(&mut stdout, &serde_json::to_vec(&reply)?)?;
-                        continue;
-                    }
-                };
-                match gate.client(&message) {
-                    Action::Forward => {
-                        if let Some(input) = input.as_ref()
-                            && !forward(input, recovery.client(&message), body)?
-                        {
-                            return backend_disconnected(&mut stdout, recovery.fail_pending());
-                        }
-                        if message.get("method").and_then(Value::as_str)
-                            == Some("textDocument/didOpen")
-                        {
-                            trace.event("did_open_forwarded")?;
-                        }
-                    }
-                    Action::Drop => {}
-                    Action::Reply(reply) => {
-                        framing::write(&mut stdout, &serde_json::to_vec(&reply)?)?
-                    }
-                }
-                if gate.exited() {
-                    input.take();
-                    closed = Some(Instant::now());
-                }
-            }
-            Event::Server(body) => {
-                let message: Value = serde_json::from_slice(&body)?;
-                if message.pointer("/result/capabilities").is_some() {
-                    trace.event("initialize_response")?;
-                }
-                if message.get("method").and_then(Value::as_str)
-                    == Some("textDocument/publishDiagnostics")
-                {
-                    trace.event("publish_diagnostics")?;
-                }
-                let reply = recovery.server(&message);
-                let body = if let Some(reply) = &reply {
-                    serde_json::to_vec(reply)?
-                } else {
-                    body
-                };
-                match gate.server(reply.as_ref().unwrap_or(&message)) {
-                    Action::Forward => framing::write(&mut stdout, &body)?,
-                    Action::Drop => {}
-                    Action::Reply(reply) => {
-                        if let Some(input) = input.as_ref()
-                            && input.send(serde_json::to_vec(&reply)?).is_err()
-                        {
-                            return backend_disconnected(&mut stdout, recovery.fail_pending());
-                        }
-                    }
-                }
-            }
-            Event::ClientClosed => {
-                input.take();
-                closed = Some(Instant::now());
-            }
-            Event::ServerClosed => {
-                if !gate.exited() && closed.is_none() {
-                    return backend_disconnected(&mut stdout, recovery.fail_pending());
-                }
-                break;
-            }
-            Event::WriteFailed => {
-                if !gate.exited() && closed.is_none() {
-                    return backend_disconnected(&mut stdout, recovery.fail_pending());
-                }
-            }
-            Event::Failed(_, false) => {
-                return backend_disconnected(&mut stdout, recovery.fail_pending());
-            }
-            Event::Failed(error, true) => return Err(error),
+        if session.handle(event, &mut stdout, &mut sink, &mut |name| trace.event(name))?
+            == Flow::Stop
+        {
+            break;
         }
     }
     let start = Instant::now();

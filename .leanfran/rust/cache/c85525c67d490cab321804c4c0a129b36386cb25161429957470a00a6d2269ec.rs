@@ -49,6 +49,41 @@ pub(crate) unsafe fn l_model_responseDecision(mut x_1: u8, mut x_2: u8) -> u8 {
     unused_unsafe,
     clippy::all
 )]
+pub(crate) unsafe fn l_model_fatalDecision(mut x_1: u8, mut x_2: u8) -> u8 {
+    let mut __frame = rt::PanicFrame::new();
+    let mut x_3: u8 = 0;
+    let mut x_4: u8 = 0;
+    let mut x_5: u8 = 0;
+    match x_1 as u32 {
+        0 => {
+            x_3 = 0u8;
+            return x_3;
+        }
+        1 => match x_2 as u32 {
+            0 => {
+                x_4 = 1u8;
+                return x_4;
+            }
+            1 => {
+                x_5 = 2u8;
+                return x_5;
+            }
+            _ => rt::lean_internal_panic_unreachable(),
+        },
+        _ => rt::lean_internal_panic_unreachable(),
+    }
+}
+
+#[allow(
+    dead_code,
+    non_snake_case,
+    unused_mut,
+    unused_assignments,
+    unused_variables,
+    unreachable_code,
+    unused_unsafe,
+    clippy::all
+)]
 pub(crate) unsafe fn l_model_restartWorker(mut x_1: u8, mut x_2: u8, mut x_3: u8) -> u8 {
     let mut __frame = rt::PanicFrame::new();
     match x_1 as u32 {
@@ -111,6 +146,49 @@ unsafe impl rt::IntoLean<ResponseDecision> for ResponseDecision {
     }
 }
 
+#[doc = "Lean type `model.FatalDecision` (module `LeanRustGen.Embed.leansail.h05e19a40051ec760.model`)."]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FatalDecision {
+    Ignore = 0,
+    MarkCrashed = 1,
+    RestartNow = 2,
+}
+impl FatalDecision {
+    #[doc(hidden)]
+    pub fn from_lean_tag(tag: u32) -> Self {
+        match tag {
+            0 => FatalDecision::Ignore,
+            1 => FatalDecision::MarkCrashed,
+            2 => FatalDecision::RestartNow,
+            _ => unreachable!(),
+        }
+    }
+}
+impl rt::ToLean for FatalDecision {
+    unsafe fn to_lean(self) -> Obj {
+        rt::lean_box(self as usize)
+    }
+}
+impl rt::FromLean for FatalDecision {
+    unsafe fn from_lean(o: Obj) -> Self {
+        FatalDecision::from_lean_tag(rt::lean_unbox(o) as u32)
+    }
+}
+unsafe impl rt::LeanRepr for FatalDecision {
+    type Value = FatalDecision;
+    unsafe fn to_obj(value: FatalDecision) -> Obj {
+        rt::ToLean::to_lean(value)
+    }
+    unsafe fn from_obj(o: Obj) -> FatalDecision {
+        <FatalDecision as rt::FromLean>::from_lean(o)
+    }
+}
+unsafe impl rt::IntoLean<FatalDecision> for FatalDecision {
+    unsafe fn into_obj(self) -> Obj {
+        rt::ToLean::to_lean(self)
+    }
+}
+
 #[doc = "Lean: `model.responseDecision : Bool → Bool → model.ResponseDecision` (module `LeanRustGen.Embed.leansail.h05e19a40051ec760.model`)."]
 #[::leanfran::exported("model.responseDecision")]
 pub fn response_decision(cancelled: bool, same_version: bool) -> ResponseDecision {
@@ -120,6 +198,18 @@ pub fn response_decision(cancelled: bool, same_version: bool) -> ResponseDecisio
         let __a1: u8 = (same_version) as u8;
         let __r: u8 = l_model_responseDecision(__a0, __a1);
         ResponseDecision::from_lean_tag((__r) as u32)
+    }
+}
+
+#[doc = "Lean: `model.fatalDecision : Bool → Bool → model.FatalDecision` (module `LeanRustGen.Embed.leansail.h05e19a40051ec760.model`)."]
+#[::leanfran::exported("model.fatalDecision")]
+pub fn fatal_decision(matches_version: bool, has_pending: bool) -> FatalDecision {
+    unsafe {
+        let mut __frame = rt::PanicFrame::new();
+        let __a0: u8 = (matches_version) as u8;
+        let __a1: u8 = (has_pending) as u8;
+        let __r: u8 = l_model_fatalDecision(__a0, __a1);
+        FatalDecision::from_lean_tag((__r) as u32)
     }
 }
 
@@ -160,6 +250,29 @@ pub mod lean {
                 v
             };
             let __r: u8 = l_model_responseDecision(__a0, __a1);
+            rt::Lean::from_owned(rt::lean_box(__r as usize))
+        }
+    }
+    #[doc = "`fatal_decision` on handles. Lean: `model.fatalDecision : Bool → Bool → model.FatalDecision` (module `LeanRustGen.Embed.leansail.h05e19a40051ec760.model`)."]
+    pub fn fatal_decision(
+        matches_version: impl rt::IntoLean<bool>,
+        has_pending: impl rt::IntoLean<bool>,
+    ) -> rt::Lean<FatalDecision> {
+        unsafe {
+            let mut __frame = rt::PanicFrame::new();
+            let __a0: u8 = {
+                let o = rt::IntoLean::<bool>::into_obj(matches_version);
+                let v = rt::lean_unbox(o) as u8;
+                rt::lean_dec(o);
+                v
+            };
+            let __a1: u8 = {
+                let o = rt::IntoLean::<bool>::into_obj(has_pending);
+                let v = rt::lean_unbox(o) as u8;
+                rt::lean_dec(o);
+                v
+            };
+            let __r: u8 = l_model_fatalDecision(__a0, __a1);
             rt::Lean::from_owned(rt::lean_box(__r as usize))
         }
     }
@@ -219,6 +332,29 @@ pub mod local {
                 v
             };
             let __r: u8 = l_model_responseDecision(__a0, __a1);
+            rt::Local::from_owned(rt::lean_box(__r as usize))
+        }
+    }
+    #[doc = "`fatal_decision` on handles. Lean: `model.fatalDecision : Bool → Bool → model.FatalDecision` (module `LeanRustGen.Embed.leansail.h05e19a40051ec760.model`)."]
+    pub fn fatal_decision(
+        matches_version: impl rt::IntoLean<bool>,
+        has_pending: impl rt::IntoLean<bool>,
+    ) -> rt::Local<FatalDecision> {
+        unsafe {
+            let mut __frame = rt::PanicFrame::new();
+            let __a0: u8 = {
+                let o = rt::IntoLean::<bool>::into_obj(matches_version);
+                let v = rt::lean_unbox(o) as u8;
+                rt::lean_dec(o);
+                v
+            };
+            let __a1: u8 = {
+                let o = rt::IntoLean::<bool>::into_obj(has_pending);
+                let v = rt::lean_unbox(o) as u8;
+                rt::lean_dec(o);
+                v
+            };
+            let __r: u8 = l_model_fatalDecision(__a0, __a1);
             rt::Local::from_owned(rt::lean_box(__r as usize))
         }
     }

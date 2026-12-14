@@ -15,6 +15,15 @@ leanfran::lean! {
     def responseDecision (cancelled sameVersion : Bool) : ResponseDecision :=
       if cancelled then .cancelled else if sameVersion then .forward else .modified
 
+    inductive FatalDecision where
+      | ignore | markCrashed | restartNow
+      deriving DecidableEq, Repr
+
+    def fatalDecision (matchesVersion hasPending : Bool) : FatalDecision :=
+      if !matchesVersion then .ignore
+      else if hasPending then .restartNow
+      else .markCrashed
+
     theorem cancelled_response_is_rejected (sameVersion : Bool) :
         responseDecision true sameVersion = .cancelled := by
       rfl
@@ -38,10 +47,34 @@ leanfran::lean! {
 
     theorem crashed_open_request_restarts : restartWorker true true true = true := by
       rfl
+
+    theorem stale_fatal_is_ignored (hasPending : Bool) :
+        fatalDecision false hasPending = .ignore := by
+      rfl
+
+    theorem idle_fatal_marks_crashed :
+        fatalDecision true false = .markCrashed := by
+      rfl
+
+    theorem pending_fatal_restarts_now :
+        fatalDecision true true = .restartNow := by
+      rfl
+
+    theorem restart_now_requires_match_and_pending (matchesVersion hasPending : Bool)
+        (h : fatalDecision matchesVersion hasPending = .restartNow) :
+        matchesVersion = true ∧ hasPending = true := by
+      cases matchesVersion <;> cases hasPending <;> simp_all [fatalDecision]
     "#
 }
 
-#[derive(Default)]
+#[derive(Debug, PartialEq, Eq)]
+pub enum ServerAction {
+    None,
+    Rewrite(Value),
+    Restart(Value),
+}
+
+#[derive(Clone, Default)]
 pub struct Recovery {
     versions: HashMap<String, (Value, u64)>,
     crashed: HashSet<String>,
@@ -49,6 +82,7 @@ pub struct Recovery {
     pending: Vec<Pending>,
 }
 
+#[derive(Clone)]
 struct Pending {
     id: Value,
     document: Option<(String, u64)>,
@@ -68,13 +102,23 @@ fn document_uri(message: &Value) -> Option<&str> {
     .find_map(|path| message.pointer(path).and_then(Value::as_str))
 }
 
+fn synthetic_restart(uri: &str, version: &Value) -> Value {
+    json!({"jsonrpc":"2.0", "method":"textDocument/didChange",
+        "params":{"textDocument":{"uri":uri,"version":version},
+            "contentChanges":[{"range":{"start":{"line":0,"character":0},
+                "end":{"line":0,"character":0}},"text":""}]}})
+}
+
 impl Recovery {
-    pub fn server(&mut self, message: &Value) -> Option<Value> {
+    pub fn server(&mut self, message: &Value) -> ServerAction {
         if message.get("method").is_none() {
-            let index = self
+            let Some(index) = self
                 .pending
                 .iter()
-                .position(|p| Some(&p.id) == message.get("id"))?;
+                .position(|p| Some(&p.id) == message.get("id"))
+            else {
+                return ServerAction::None;
+            };
             let pending = self.pending.remove(index);
             let same_version = pending.document.as_ref().is_none_or(|(uri, revision)| {
                 self.versions
@@ -82,30 +126,59 @@ impl Recovery {
                     .is_some_and(|(_, current)| current == revision)
             });
             let code = match model::response_decision(pending.cancelled, same_version) {
-                model::ResponseDecision::Forward => return None,
+                model::ResponseDecision::Forward => return ServerAction::None,
                 model::ResponseDecision::Cancelled => -32800,
                 model::ResponseDecision::Modified => -32801,
             };
-            return Some(json!({"jsonrpc":"2.0", "id":pending.id,
+            return ServerAction::Rewrite(json!({"jsonrpc":"2.0", "id":pending.id,
                 "error":{"code":code,"message":"Request was cancelled or the document changed"}}));
         }
         if message["method"] != "$/lean/fileProgress" {
-            return None;
+            return ServerAction::None;
         }
         if let (Some(uri), Some(processing)) = (
             message["params"]["textDocument"]["uri"].as_str(),
             message["params"]["processing"].as_array(),
-        ) && self.versions.get(uri).map(|(version, _)| version)
-            == message["params"]["textDocument"].get("version")
-            && processing.iter().any(|entry| entry["kind"] == 2)
+        ) && processing.iter().any(|entry| entry["kind"] == 2)
         {
-            self.crashed.insert(uri.to_owned());
+            let current = self.versions.get(uri);
+            let matches_version = current.is_some_and(|(version, _)| {
+                Some(version) == message["params"]["textDocument"].get("version")
+            });
+            let has_pending = current.is_some_and(|(_, current_rev)| {
+                self.pending.iter().any(|pending| {
+                    pending
+                        .document
+                        .as_ref()
+                        .is_some_and(|(doc_uri, rev)| doc_uri == uri && rev == current_rev)
+                })
+            });
+            match model::fatal_decision(matches_version, has_pending) {
+                model::FatalDecision::Ignore => {}
+                model::FatalDecision::MarkCrashed => {
+                    self.crashed.insert(uri.to_owned());
+                }
+                model::FatalDecision::RestartNow => {
+                    self.crashed.remove(uri);
+                    return ServerAction::Restart(synthetic_restart(uri, &self.versions[uri].0));
+                }
+            }
         }
-        None
+        ServerAction::None
     }
 
     pub fn fail_pending(&mut self) -> impl Iterator<Item = Value> + '_ {
         self.pending.drain(..).map(|pending| pending.id)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pending_ids(&self) -> Vec<Value> {
+        self.pending.iter().map(|p| p.id.clone()).collect()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_crashed(&self, uri: &str) -> bool {
+        self.crashed.contains(uri)
     }
 
     pub fn client(&mut self, message: &Value) -> Option<Value> {
@@ -157,10 +230,7 @@ impl Recovery {
             ) =>
             {
                 self.crashed.remove(uri);
-                Some(json!({"jsonrpc":"2.0", "method":"textDocument/didChange",
-                    "params":{"textDocument":{"uri":uri,"version":self.versions[uri].0},
-                        "contentChanges":[{"range":{"start":{"line":0,"character":0},
-                            "end":{"line":0,"character":0}},"text":""}]}}))
+                Some(synthetic_restart(uri, &self.versions[uri].0))
             }
             _ => None,
         }
@@ -184,20 +254,20 @@ mod tests {
             recovery.client(&json!({"method":"textDocument/hover","id":id,
                 "params":{"textDocument":{"uri":"file:///a.lean"}}}));
         }
-        assert!(
-            recovery
-                .server(&json!({"method":"workspace/inlayHint/refresh","id":"7"}))
-                .is_none()
+        assert_eq!(
+            recovery.server(&json!({"method":"workspace/inlayHint/refresh","id":"7"})),
+            ServerAction::None
         );
         recovery.client(&json!({"method":"$/cancelRequest","params":{"id":"7"}}));
-        assert!(
-            recovery
-                .server(&json!({"id":7,"result":"current"}))
-                .is_none()
+        assert_eq!(
+            recovery.server(&json!({"id":7,"result":"current"})),
+            ServerAction::None
         );
-        let cancelled = recovery
-            .server(&json!({"id":"7","result":"obsolete"}))
-            .unwrap();
+        let ServerAction::Rewrite(cancelled) =
+            recovery.server(&json!({"id":"7","result":"obsolete"}))
+        else {
+            panic!("expected cancelled rewrite")
+        };
         assert_eq!(cancelled["error"]["code"], -32800);
         assert_eq!(
             cancelled["error"]["message"],
@@ -217,28 +287,26 @@ mod tests {
         recovery.client(&json!({"method":"textDocument/didChange",
             "params":{"textDocument":{"uri":"file:///a.lean","version":2},
                 "contentChanges":[{"text":"def changed := 1"}]}}));
+        let ServerAction::Rewrite(modified) =
+            recovery.server(&json!({"id":"file:///a.lean","result":"obsolete"}))
+        else {
+            panic!("expected modified rewrite")
+        };
+        assert_eq!(modified["error"]["code"], -32801);
         assert_eq!(
-            recovery
-                .server(&json!({"id":"file:///a.lean","result":"obsolete"}))
-                .unwrap()["error"]["code"],
-            -32801
-        );
-        assert!(
-            recovery
-                .server(&json!({"id":"file:///b.lean","result":"current"}))
-                .is_none()
+            recovery.server(&json!({"id":"file:///b.lean","result":"current"})),
+            ServerAction::None
         );
         recovery.client(&json!({"method":"completionItem/resolve","id":3,
             "params":{"data":{"uri":"file:///a.lean"}}}));
         recovery.client(&json!({"method":"textDocument/didClose",
             "params":{"textDocument":{"uri":"file:///a.lean"}}}));
         open(&mut recovery, "file:///a.lean");
-        assert_eq!(
-            recovery
-                .server(&json!({"id":3,"result":"obsolete"}))
-                .unwrap()["error"]["code"],
-            -32801
-        );
+        let ServerAction::Rewrite(reopened) = recovery.server(&json!({"id":3,"result":"obsolete"}))
+        else {
+            panic!("expected reopened rewrite")
+        };
+        assert_eq!(reopened["error"]["code"], -32801);
     }
 
     #[test]
@@ -247,18 +315,48 @@ mod tests {
         open(&mut recovery, "file:///a.lean");
         let request = json!({"method":"textDocument/hover","id":1,
             "params":{"textDocument":{"uri":"file:///a.lean"}}});
-        recovery.server(&json!({"method":"$/lean/fileProgress",
-            "params":{"textDocument":{"uri":"file:///a.lean","version":0},
-                "processing":[{"kind":2}]}}));
+        assert_eq!(
+            recovery.server(&json!({"method":"$/lean/fileProgress",
+                "params":{"textDocument":{"uri":"file:///a.lean","version":0},
+                    "processing":[{"kind":2}]}})),
+            ServerAction::None
+        );
         assert!(recovery.client(&request).is_none());
-        recovery.server(&json!({"method":"$/lean/fileProgress",
-            "params":{"textDocument":{"uri":"file:///a.lean","version":1},
-                "processing":[{"kind":2}]}}));
+        // Complete the in-flight request before the idle crash check.
+        assert_eq!(
+            recovery.server(&json!({"id":1,"result":"ok"})),
+            ServerAction::None
+        );
+        assert_eq!(
+            recovery.server(&json!({"method":"$/lean/fileProgress",
+                "params":{"textDocument":{"uri":"file:///a.lean","version":1},
+                    "processing":[{"kind":2}]}})),
+            ServerAction::None
+        );
         recovery.client(&json!({"method":"textDocument/didChange",
             "params":{"textDocument":{"uri":"file:///a.lean","version":2},"contentChanges":[]}}));
         let restart = recovery.client(&request).unwrap();
         assert_eq!(restart["params"]["textDocument"]["version"], 1);
         assert_eq!(restart["params"]["contentChanges"][0]["text"], "");
         assert!(recovery.client(&request).is_none());
+    }
+
+    #[test]
+    fn fatal_progress_with_in_flight_request_restarts_immediately() {
+        let mut recovery = Recovery::default();
+        open(&mut recovery, "file:///a.lean");
+        let request = json!({"method":"textDocument/hover","id":1,
+            "params":{"textDocument":{"uri":"file:///a.lean"}}});
+        assert!(recovery.client(&request).is_none());
+        let ServerAction::Restart(restart) = recovery.server(&json!({
+            "method":"$/lean/fileProgress",
+            "params":{"textDocument":{"uri":"file:///a.lean","version":1},
+                "processing":[{"kind":2}]}
+        })) else {
+            panic!("expected immediate restart when a request is already in flight")
+        };
+        assert_eq!(restart["params"]["textDocument"]["version"], 1);
+        assert_eq!(restart["params"]["contentChanges"][0]["text"], "");
+        assert!(!recovery.is_crashed("file:///a.lean"));
     }
 }

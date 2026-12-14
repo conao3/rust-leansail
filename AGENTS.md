@@ -58,6 +58,10 @@ The recovery theorems protect pending requests and worker restarts:
 - `restart_requires_crash`: a healthy worker is kept.
 - `restart_requires_open_request`: restarting requires an open document and a request.
 - `crashed_open_request_restarts`: a request for an open document restarts its crashed worker.
+- `stale_fatal_is_ignored`: a fatal progress notification for a non-current or closed document is ignored.
+- `idle_fatal_marks_crashed`: a fatal progress notification with no current-version pending request marks the worker crashed.
+- `pending_fatal_restarts_now`: a fatal progress notification with a current-version pending request triggers an immediate restart.
+- `restart_now_requires_match_and_pending`: immediate restart on fatal progress requires both a matching version and an in-flight request.
 
 The cache theorems protect the stored index identity:
 
@@ -76,11 +80,12 @@ with their source. The source-path hash identifies each generated module.
 `audit/` is a separate Lake package using Lean 4.35.0 and leanassay pinned in its
 manifest. Each embedded block has its own audit module because the blocks share
 `namespace model`. Its targets are `transition`, `refreshCapability`,
-`registrationAllowed`, `decide`, `restartWorker`, `responseDecision` and `cacheValid`.
+`registrationAllowed`, `decide`, `restartWorker`, `responseDecision`,
+`fatalDecision` and `cacheValid`.
 A generated function called by Rust gets a useful theorem and an `#assay` command
 in the same change.
-All seven generated functions called by Rust are included. The audit covers
-420 mutants: 385 refuted, 0 holes, 0 untested, 0 equivalent, 0 timed out and
+All eight generated functions called by Rust are included. The audit covers
+425 mutants: 390 refuted, 0 holes, 0 untested, 0 equivalent, 0 timed out and
 35 rejected during typechecking.
 
 | Function | Mutants | Refuted | Equivalent | Rejected during typechecking |
@@ -91,6 +96,7 @@ All seven generated functions called by Rust are included. The audit covers
 | `decide` | 9 | 9 | 0 | 0 |
 | `restartWorker` | 8 | 8 | 0 | 0 |
 | `responseDecision` | 5 | 5 | 0 | 0 |
+| `fatalDecision` | 5 | 5 | 0 | 0 |
 | `cacheValid` | 10 | 10 | 0 | 0 |
 
 `lake -d audit build --wfail` rejects holes, missing theorems, vacuous hypotheses

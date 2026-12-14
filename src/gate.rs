@@ -9,6 +9,7 @@ pub enum Action {
     Reply(Value),
 }
 
+#[derive(Clone)]
 pub struct Gate {
     phase: Phase,
     initialize: Option<Value>,

@@ -28,8 +28,8 @@
         {
           "name": "leansail::recovery::model",
           "source": "src/recovery.rs",
-          "hash": "9d5d04ab96b836df2149d5de94bfb04c091d903befbe88bb2c53ab7871f511e2",
-          "files": [".leanfran/rust/cache/9d5d04ab96b836df2149d5de94bfb04c091d903befbe88bb2c53ab7871f511e2.rs"]
+          "hash": "c85525c67d490cab321804c4c0a129b36386cb25161429957470a00a6d2269ec",
+          "files": [".leanfran/rust/cache/c85525c67d490cab321804c4c0a129b36386cb25161429957470a00a6d2269ec.rs"]
         }
       ],
       "files": []

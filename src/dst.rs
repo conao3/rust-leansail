@@ -11,7 +11,7 @@ const URI_A: &str = "file:///a.lean";
 const URI_B: &str = "file:///b.lean";
 
 // ---------------------------------------------------------------------------
-// Resources & DPOR Dependence
+// Resources & Conflict Detection (Sleep Sets)
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -66,7 +66,6 @@ struct StepMeta {
     actor: ActorId,
     accesses: Vec<Access>,
     global: bool,
-    has_data_choice: bool,
     desc: String,
 }
 
@@ -262,10 +261,6 @@ struct SimConfig {
     max_watchdog_crashes: usize,
     allow_watchdog_early_exit: bool,
     emit_initial_progress: bool,
-    /// Control experiment P1: inject an intentional bug in the pure decision path.
-    enable_pure_core_bug: bool,
-    /// Control experiment P2: inject an untracked hidden shared mutable state outside DPOR access sets.
-    enable_impure_hidden_bug: bool,
 }
 
 impl Default for SimConfig {
@@ -281,8 +276,6 @@ impl Default for SimConfig {
             max_watchdog_crashes: 0,
             allow_watchdog_early_exit: false,
             emit_initial_progress: false,
-            enable_pure_core_bug: false,
-            enable_impure_hidden_bug: false,
         }
     }
 }
@@ -327,11 +320,7 @@ struct SimState {
     early_exit_used: bool,
     in_setup: bool,
 
-    // Untracked hidden global state (ONLY used by Control Experiment P2 to prove why
-    // impure hidden state breaks DPOR soundness!).
-    hidden_untracked_flag: bool,
-
-    // Write-only observational flags (never read by actors, so zero impact on DPOR)
+    // Write-only observational flags (never read by actors)
     sometimes: BTreeSet<&'static str>,
     host_doc_opens: BTreeMap<String, usize>,
     host_saw_edit_after_req: BTreeSet<String>,
@@ -339,7 +328,6 @@ struct SimState {
     host_forwarded_stale_result: Option<String>,
     host_forwarded_cancelled_result: Option<String>,
     host_forwarded_unsupported_server_req: Option<String>,
-    impure_bug_triggered: Option<String>,
 }
 
 impl SimState {
@@ -386,7 +374,6 @@ impl SimState {
             watchdog_crashes_left,
             early_exit_used: false,
             in_setup: true,
-            hidden_untracked_flag: false,
             sometimes: BTreeSet::new(),
             host_doc_opens: BTreeMap::new(),
             host_saw_edit_after_req: BTreeSet::new(),
@@ -394,7 +381,6 @@ impl SimState {
             host_forwarded_stale_result: None,
             host_forwarded_cancelled_result: None,
             host_forwarded_unsupported_server_req: None,
-            impure_bug_triggered: None,
         };
         // Fast-forward deterministic setup prefix to quiescence without faults
         s.run_to_quiescence_deterministic();
@@ -537,21 +523,18 @@ impl SimState {
                 actor: ActorId::EditorSend,
                 accesses: vec![Access::write(Resource::EditorState)],
                 global: false,
-                has_data_choice: false,
                 desc: format!("Editor: wait response {id} satisfied"),
             },
             ClientAction::WaitAllResponses(ids) => StepMeta {
                 actor: ActorId::EditorSend,
                 accesses: vec![Access::write(Resource::EditorState)],
                 global: false,
-                has_data_choice: false,
                 desc: format!("Editor: wait all responses {ids:?} satisfied"),
             },
             ClientAction::WaitServerRequest(method) => StepMeta {
                 actor: ActorId::EditorSend,
                 accesses: vec![Access::write(Resource::EditorState)],
                 global: false,
-                has_data_choice: false,
                 desc: format!("Editor: wait server req {method} satisfied"),
             },
             ClientAction::CloseStdin => {
@@ -563,7 +546,6 @@ impl SimState {
                         Access::write(Resource::ClientToHost),
                     ],
                     global: false,
-                    has_data_choice: false,
                     desc: "Editor: close stdin".to_string(),
                 }
             }
@@ -600,10 +582,6 @@ impl SimState {
                 {
                     self.editor_cancelled_ids.insert(Self::id_key(id));
                 }
-                if self.cfg.enable_impure_hidden_bug && method == "textDocument/didChange" {
-                    // Untracked hidden side effect outside DPOR's access sets!
-                    self.hidden_untracked_flag = true;
-                }
                 self.client_to_host.extend_from_slice(&frame_bytes(&msg));
                 let desc = format!(
                     "Editor -> Host: {method}{}",
@@ -618,7 +596,6 @@ impl SimState {
                         Access::write(Resource::ClientToHost),
                     ],
                     global: false,
-                    has_data_choice: false,
                     desc,
                 }
             }
@@ -701,7 +678,6 @@ impl SimState {
             actor: ActorId::EditorRecv,
             accesses,
             global: false,
-            has_data_choice: false,
             desc,
         }
     }
@@ -726,7 +702,6 @@ impl SimState {
                 Access::write(Resource::EventsQueue),
             ],
             global: false,
-            has_data_choice: false,
             desc,
         }
     }
@@ -757,7 +732,6 @@ impl SimState {
                 Access::write(Resource::EventsQueue),
             ],
             global: false,
-            has_data_choice: false,
             desc,
         }
     }
@@ -854,12 +828,6 @@ impl SimState {
                     {
                         self.sometimes.insert("fresh_response_before_edit");
                     }
-                    if self.cfg.enable_pure_core_bug && self.host_saw_edit_after_req.contains(&key)
-                    {
-                        self.host_forwarded_stale_result = Some(format!(
-                            "intentional pure-core bug: stale response forwarded for id={id}"
-                        ));
-                    }
                 }
                 if msg.get("method").is_some() && msg.get("id").is_some() {
                     if self.session.exited() || self.watchdog.shut_down {
@@ -937,7 +905,6 @@ impl SimState {
             actor: ActorId::HostLoop,
             accesses,
             global: false,
-            has_data_choice: false,
             desc,
         }
     }
@@ -970,7 +937,6 @@ impl SimState {
             actor: ActorId::Writer,
             accesses,
             global: false,
-            has_data_choice: false,
             desc,
         }
     }
@@ -1054,7 +1020,6 @@ impl SimState {
                 actor: ActorId::Watchdog,
                 accesses,
                 global: true,
-                has_data_choice: false,
                 desc: "Watchdog: stdin EOF -> exit(0)".to_string(),
             };
         };
@@ -1074,7 +1039,6 @@ impl SimState {
                     actor: ActorId::Watchdog,
                     accesses,
                     global: true,
-                    has_data_choice: false,
                     desc: "Watchdog: exit after shutdown -> exit(0)".to_string(),
                 };
             }
@@ -1092,7 +1056,6 @@ impl SimState {
                 actor: ActorId::Watchdog,
                 accesses,
                 global: false,
-                has_data_choice: false,
                 desc: format!("Watchdog(post-shutdown): {method}"),
             };
         }
@@ -1106,7 +1069,6 @@ impl SimState {
                 actor: ActorId::Watchdog,
                 accesses,
                 global: false,
-                has_data_choice: false,
                 desc: format!("Watchdog: got server-req response id={id}"),
             };
         }
@@ -1125,7 +1087,6 @@ impl SimState {
                     actor: ActorId::Watchdog,
                     accesses,
                     global: false,
-                    has_data_choice: false,
                     desc: format!("Watchdog: initialize(id={id}) -> ok"),
                 }
             }
@@ -1133,7 +1094,6 @@ impl SimState {
                 actor: ActorId::Watchdog,
                 accesses,
                 global: false,
-                has_data_choice: false,
                 desc: "Watchdog: initialized".to_string(),
             },
             "shutdown" => {
@@ -1150,7 +1110,6 @@ impl SimState {
                     actor: ActorId::Watchdog,
                     accesses,
                     global: true,
-                    has_data_choice: false,
                     desc: format!("Watchdog: shutdown(id={id}) -> ok"),
                 }
             }
@@ -1165,7 +1124,6 @@ impl SimState {
                     actor: ActorId::Watchdog,
                     accesses,
                     global: true,
-                    has_data_choice: false,
                     desc: "Watchdog: exit without shutdown -> exit(1)".to_string(),
                 }
             }
@@ -1185,7 +1143,6 @@ impl SimState {
                     actor: ActorId::Watchdog,
                     accesses,
                     global: false,
-                    has_data_choice: false,
                     desc: format!("Watchdog: didOpen({uri}) -> started worker"),
                 }
             }
@@ -1203,7 +1160,6 @@ impl SimState {
                         actor: ActorId::Watchdog,
                         accesses,
                         global: false,
-                        has_data_choice: false,
                         desc: format!("Watchdog: didChange({uri}, empty) ignored"),
                     };
                 }
@@ -1222,7 +1178,6 @@ impl SimState {
                                 actor: ActorId::Watchdog,
                                 accesses,
                                 global: false,
-                                has_data_choice: false,
                                 desc: format!(
                                     "Watchdog: didChange({uri}) -> restarted crashed worker"
                                 ),
@@ -1236,7 +1191,6 @@ impl SimState {
                                 actor: ActorId::Watchdog,
                                 accesses,
                                 global: false,
-                                has_data_choice: false,
                                 desc: format!("Watchdog: didChange({uri}) -> running worker"),
                             }
                         }
@@ -1246,7 +1200,6 @@ impl SimState {
                         actor: ActorId::Watchdog,
                         accesses,
                         global: false,
-                        has_data_choice: false,
                         desc: format!("Watchdog: didChange({uri}) for unopened file"),
                     }
                 }
@@ -1264,7 +1217,6 @@ impl SimState {
                     actor: ActorId::Watchdog,
                     accesses,
                     global: false,
-                    has_data_choice: false,
                     desc: format!("Watchdog: didClose({uri}) -> terminated worker"),
                 }
             }
@@ -1291,7 +1243,6 @@ impl SimState {
                     actor: ActorId::Watchdog,
                     accesses,
                     global: false,
-                    has_data_choice: false,
                     desc: format!("Watchdog: $/cancelRequest(id={id})"),
                 }
             }
@@ -1319,7 +1270,6 @@ impl SimState {
                                     actor: ActorId::Watchdog,
                                     accesses,
                                     global: false,
-                                    has_data_choice: false,
                                     desc: format!(
                                         "Watchdog: forward {method}(id={id}) -> running worker {uri}"
                                     ),
@@ -1329,7 +1279,6 @@ impl SimState {
                                 actor: ActorId::Watchdog,
                                 accesses,
                                 global: false,
-                                has_data_choice: false,
                                 desc: format!(
                                     "Watchdog: {method}(id={id}) STALLED on crashed worker {uri}"
                                 ),
@@ -1346,7 +1295,6 @@ impl SimState {
                             actor: ActorId::Watchdog,
                             accesses,
                             global: false,
-                            has_data_choice: false,
                             desc: format!("Watchdog: {method}(id={id}) closed file -> -32801"),
                         }
                     }
@@ -1357,7 +1305,6 @@ impl SimState {
                         actor: ActorId::Watchdog,
                         accesses,
                         global: false,
-                        has_data_choice: false,
                         desc: format!("Watchdog: non-doc {method}(id={id}) -> null"),
                     }
                 }
@@ -1374,13 +1321,6 @@ impl SimState {
         let uri = fw.uri.clone();
         let version = fw.version.clone();
         let generation = fw.generation;
-        if self.cfg.enable_impure_hidden_bug && self.hidden_untracked_flag {
-            // Control Experiment P2: reads untracked global flag written by EditorSend!
-            self.impure_bug_triggered = Some(format!(
-                "impure core read untracked global flag while answering id={}",
-                req.id
-            ));
-        }
         let reply = if req.cancelled {
             json!({
                 "jsonrpc": "2.0",
@@ -1402,7 +1342,6 @@ impl SimState {
                 Access::write(Resource::BackendStdout),
             ],
             global: false,
-            has_data_choice: false,
             desc: format!(
                 "FileWorker({idx}): reply id={} ({})",
                 req.id,
@@ -1446,7 +1385,6 @@ impl SimState {
                 Access::write(Resource::FaultBudget),
             ],
             global: false,
-            has_data_choice: false,
             desc: format!(
                 "FAULT: FileWorker({idx}) crashed (errored={errored}, sent fatal v={version})"
             ),
@@ -1468,7 +1406,6 @@ impl SimState {
                 Access::write(Resource::FaultBudget),
             ],
             global: true,
-            has_data_choice: false,
             desc: "FAULT: Watchdog SIGKILL (EOF stdout, BrokenPipe stdin)".to_string(),
         }
     }
@@ -1488,7 +1425,6 @@ impl SimState {
                 Access::write(Resource::BackendStdout),
             ],
             global: true,
-            has_data_choice: false,
             desc: "Watchdog: exited cleanly (code 0) after shutdown".to_string(),
         }
     }
@@ -1506,20 +1442,19 @@ impl SimState {
                 Access::write(Resource::BackendStdout),
             ],
             global: false,
-            has_data_choice: false,
             desc: format!("Watchdog -> Host: server req {method}(id={id})"),
         }
     }
 }
 
 // ---------------------------------------------------------------------------
-// Bounded & Unbounded DPOR + Sleep Sets (Thread 1's 3 Rules) & Full Explorer
+// Bounded & Unbounded Sleep Sets Pruning & Full Explorer
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SearchMode {
     Full,
-    Dpor,
+    SleepSets,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -1562,10 +1497,10 @@ impl TerminalSummary {
 }
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 struct Violation {
     reason: String,
     schedule: Vec<usize>,
-    #[allow(dead_code)]
     trace: Vec<String>,
 }
 
@@ -1698,7 +1633,7 @@ fn dfs(
         if is_preempt && spec.max_preemptions.is_some_and(|max| preemptions >= max) {
             continue;
         }
-        if mode == SearchMode::Dpor && sleep.iter().any(|s| s.actor == actor) {
+        if mode == SearchMode::SleepSets && sleep.iter().any(|s| s.actor == actor) {
             report.sleep_pruned += 1;
             continue;
         }
@@ -1707,7 +1642,7 @@ fn dfs(
         let mut next_state = state.clone();
         let meta = next_state.step(actor);
 
-        let next_sleep = if mode == SearchMode::Dpor {
+        let next_sleep = if mode == SearchMode::SleepSets {
             sleep
                 .iter()
                 .filter(|s| !conflicts(s, &meta))
@@ -1733,11 +1668,10 @@ fn dfs(
         trace.pop();
         schedule.pop();
 
-        // Thread 1 Lean-proved Sleep Set 3 Rules:
-        // - Rule 2: never sleep `free` steps under preemption bounding
-        // - Rule 3: never sleep `preempt` steps under preemption bounding
-        // - Data-choice rule: never sleep steps with internal data choices
-        if mode == SearchMode::Dpor && !meta.has_data_choice {
+        // Sleep Sets rules under preemption bounding:
+        // - never sleep `free` steps under preemption bounding
+        // - never sleep `preempt` steps under preemption bounding
+        if mode == SearchMode::SleepSets {
             let allow_sleep = match spec.max_preemptions {
                 Some(_) => !is_free && !is_preempt,
                 None => true,
@@ -1811,9 +1745,6 @@ fn standard_always(s: &SimState) -> Result<(), String> {
         return Err(err.clone());
     }
     if let Some(err) = &s.host_forwarded_unsupported_server_req {
-        return Err(err.clone());
-    }
-    if let Some(err) = &s.impure_bug_triggered {
         return Err(err.clone());
     }
     for (id, resps) in &s.editor_responses {
@@ -1942,9 +1873,9 @@ fn setup_open_a(refresh: bool, reg: bool) -> Vec<ClientAction> {
     ]
 }
 
-fn assert_full_matches_dpor(name: &str, spec: &Spec) -> (ExploreReport, ExploreReport) {
+fn assert_full_matches_sleep_sets(name: &str, spec: &Spec) -> (ExploreReport, ExploreReport) {
     let full = explore(spec, SearchMode::Full);
-    let dpor = explore(spec, SearchMode::Dpor);
+    let dpor = explore(spec, SearchMode::SleepSets);
     let reduction = if full.runs > 0 {
         (1.0 - (dpor.runs as f64 / full.runs as f64)) * 100.0
     } else {
@@ -1961,7 +1892,7 @@ fn assert_full_matches_dpor(name: &str, spec: &Spec) -> (ExploreReport, ExploreR
         full.sometimes_hits
     );
     eprintln!(
-        "[{name}] DPOR: runs={} (q={}, pruned={}) reduction={:.1}% depth={} complete={} violated={} time={:.2}ms sometimes={:?}",
+        "[{name}] SleepSets: runs={} (q={}, pruned={}) reduction={:.1}% depth={} complete={} violated={} time={:.2}ms sometimes={:?}",
         dpor.runs,
         dpor.quiescent_runs,
         dpor.sleep_pruned,
@@ -1977,12 +1908,12 @@ fn assert_full_matches_dpor(name: &str, spec: &Spec) -> (ExploreReport, ExploreR
     assert_eq!(
         full.violation.is_some(),
         dpor.violation.is_some(),
-        "[{name}] Full vs DPOR violation mismatch!"
+        "[{name}] Full vs SleepSets violation mismatch!"
     );
     if full.violation.is_none() {
         assert_eq!(
             full.outcomes, dpor.outcomes,
-            "[{name}] Full vs DPOR terminal outcome set mismatch!"
+            "[{name}] Full vs SleepSets terminal outcome set mismatch!"
         );
         for req in &spec.required_sometimes {
             assert!(
@@ -1998,8 +1929,8 @@ fn assert_full_matches_dpor(name: &str, spec: &Spec) -> (ExploreReport, ExploreR
     (full, dpor)
 }
 
-fn assert_dpor_complete(name: &str, spec: &Spec) -> ExploreReport {
-    let dpor = explore(spec, SearchMode::Dpor);
+fn assert_sleep_sets_complete(name: &str, spec: &Spec) -> ExploreReport {
+    let dpor = explore(spec, SearchMode::SleepSets);
     eprintln!(
         "[{name}] DPOR-only: runs={} (q={}, pruned={}) depth={} complete={} violated={} time={:.2}ms sometimes={:?}",
         dpor.runs,
@@ -2014,7 +1945,7 @@ fn assert_dpor_complete(name: &str, spec: &Spec) -> ExploreReport {
     assert!(dpor.complete, "[{name}] DPOR hit max_runs (incomplete!)");
     assert!(
         dpor.violation.is_none(),
-        "[{name}] DPOR violation: {:?}",
+        "[{name}] SleepSets violation: {:?}",
         dpor.violation
     );
     for req in &spec.required_sometimes {
@@ -2400,12 +2331,12 @@ fn spec_s8_multifile_independent(max_preemptions: Option<usize>) -> Spec {
 #[test]
 fn dst_s1_edit_race() {
     let spec_unbounded = spec_s1_edit_race(None);
-    let (full, dpor) = assert_full_matches_dpor("S1_edit_race(unbounded)", &spec_unbounded);
+    let (full, dpor) = assert_full_matches_sleep_sets("S1_edit_race(unbounded)", &spec_unbounded);
     assert!(full.violation.is_none(), "{:?}", full.violation);
     assert!(dpor.violation.is_none(), "{:?}", dpor.violation);
 
     let spec_b2 = spec_s1_edit_race(Some(2));
-    let (full2, dpor2) = assert_full_matches_dpor("S1_edit_race(bound=2)", &spec_b2);
+    let (full2, dpor2) = assert_full_matches_sleep_sets("S1_edit_race(bound=2)", &spec_b2);
     assert!(full2.violation.is_none(), "{:?}", full2.violation);
     assert!(dpor2.violation.is_none(), "{:?}", dpor2.violation);
 }
@@ -2413,13 +2344,13 @@ fn dst_s1_edit_race() {
 #[test]
 fn dst_s2_cancel_and_crash() {
     let spec_unb = spec_s2_cancel_and_crash(None);
-    assert_dpor_complete("S2_cancel_and_crash(unbounded)", &spec_unb);
+    assert_sleep_sets_complete("S2_cancel_and_crash(unbounded)", &spec_unb);
 }
 
 #[test]
 fn dst_s3_fatal_inflight_race() {
     let spec = spec_s3_fatal_inflight_race(None);
-    let (full, dpor) = assert_full_matches_dpor("S3_fatal_inflight_race(unbounded)", &spec);
+    let (full, dpor) = assert_full_matches_sleep_sets("S3_fatal_inflight_race(unbounded)", &spec);
     assert!(full.violation.is_none(), "{:?}", full.violation);
     assert!(dpor.violation.is_none(), "{:?}", dpor.violation);
 
@@ -2439,7 +2370,7 @@ fn dst_s3_fatal_inflight_race() {
 #[test]
 fn dst_s4_fatal_followup_and_double_crash() {
     let spec_unb = spec_s4_fatal_followup_and_double_crash(None);
-    assert_dpor_complete("S4_fatal_double_crash(unbounded)", &spec_unb);
+    assert_sleep_sets_complete("S4_fatal_double_crash(unbounded)", &spec_unb);
 }
 
 #[test]
@@ -2535,7 +2466,7 @@ fn dst_s5_reopen_same_version_vs_stale_fatal() {
     };
 
     let full = run_from(SearchMode::Full);
-    let dpor = run_from(SearchMode::Dpor);
+    let dpor = run_from(SearchMode::SleepSets);
     let reduction = (1.0 - (dpor.runs as f64 / full.runs as f64)) * 100.0;
     eprintln!(
         "[S5_reopen_stale_fatal(unbounded)] Full: runs={} (q={}) depth={} complete={} violated={} time={:.2}ms sometimes={:?}",
@@ -2548,7 +2479,7 @@ fn dst_s5_reopen_same_version_vs_stale_fatal() {
         full.sometimes_hits
     );
     eprintln!(
-        "[S5_reopen_stale_fatal(unbounded)] DPOR: runs={} (q={}, pruned={}) reduction={:.1}% depth={} complete={} violated={} time={:.2}ms sometimes={:?}",
+        "[S5_reopen_stale_fatal(unbounded)] SleepSets: runs={} (q={}, pruned={}) reduction={:.1}% depth={} complete={} violated={} time={:.2}ms sometimes={:?}",
         dpor.runs,
         dpor.quiescent_runs,
         dpor.sleep_pruned,
@@ -2582,18 +2513,20 @@ fn dst_s5_reopen_same_version_vs_stale_fatal() {
 #[test]
 fn dst_s6a_unsupported_server_reqs() {
     let spec_single = spec_s6a_single_unsupported_reg(None);
-    let (full, dpor) = assert_full_matches_dpor("S6a_unsupported_reg(unbounded)", &spec_single);
+    let (full, dpor) =
+        assert_full_matches_sleep_sets("S6a_unsupported_reg(unbounded)", &spec_single);
     assert!(full.violation.is_none(), "{:?}", full.violation);
     assert!(dpor.violation.is_none(), "{:?}", dpor.violation);
 
     let spec_both = spec_s6a_unsupported_server_reqs(None);
-    assert_dpor_complete("S6a_unsupported_both(unbounded)", &spec_both);
+    assert_sleep_sets_complete("S6a_unsupported_both(unbounded)", &spec_both);
 }
 
 #[test]
 fn dst_s6b_supported_server_reqs() {
     let spec = spec_s6b_supported_server_reqs(None);
-    let (full, dpor) = assert_full_matches_dpor("S6b_supported_server_reqs(unbounded)", &spec);
+    let (full, dpor) =
+        assert_full_matches_sleep_sets("S6b_supported_server_reqs(unbounded)", &spec);
     assert!(full.violation.is_none(), "{:?}", full.violation);
     assert!(dpor.violation.is_none(), "{:?}", dpor.violation);
 }
@@ -2601,29 +2534,31 @@ fn dst_s6b_supported_server_reqs() {
 #[test]
 fn dst_s7a_watchdog_crash_pending() {
     let spec_b1 = spec_s7a_watchdog_crash_pending(Some(1));
-    let (full, dpor) = assert_full_matches_dpor("S7a_watchdog_crash_pending(bound=1)", &spec_b1);
+    let (full, dpor) =
+        assert_full_matches_sleep_sets("S7a_watchdog_crash_pending(bound=1)", &spec_b1);
     assert!(full.violation.is_none(), "{:?}", full.violation);
     assert!(dpor.violation.is_none(), "{:?}", dpor.violation);
 
     let spec_unb = spec_s7a_watchdog_crash_pending(None);
-    assert_dpor_complete("S7a_watchdog_crash_pending(unbounded)", &spec_unb);
+    assert_sleep_sets_complete("S7a_watchdog_crash_pending(unbounded)", &spec_unb);
 }
 
 #[test]
 fn dst_s7b_exit_vs_watchdog_early_exit() {
     let spec_b1 = spec_s7b_exit_vs_watchdog_early_exit(Some(1));
-    let (full, dpor) = assert_full_matches_dpor("S7b_exit_vs_early_exit(bound=1)", &spec_b1);
+    let (full, dpor) = assert_full_matches_sleep_sets("S7b_exit_vs_early_exit(bound=1)", &spec_b1);
     assert!(full.violation.is_none(), "{:?}", full.violation);
     assert!(dpor.violation.is_none(), "{:?}", dpor.violation);
 
     let spec_unb = spec_s7b_exit_vs_watchdog_early_exit(None);
-    assert_dpor_complete("S7b_exit_vs_early_exit(unbounded)", &spec_unb);
+    assert_sleep_sets_complete("S7b_exit_vs_early_exit(unbounded)", &spec_unb);
 }
 
 #[test]
 fn dst_s8_multifile_scaling() {
     let spec_indep = spec_s8_multifile_independent(None);
-    let (full, dpor) = assert_full_matches_dpor("S8a_multifile_indep(unbounded)", &spec_indep);
+    let (full, dpor) =
+        assert_full_matches_sleep_sets("S8a_multifile_indep(unbounded)", &spec_indep);
     assert!(full.violation.is_none(), "{:?}", full.violation);
     assert!(dpor.violation.is_none(), "{:?}", dpor.violation);
 
@@ -2631,123 +2566,6 @@ fn dst_s8_multifile_scaling() {
     #[cfg(not(debug_assertions))]
     {
         let spec_edit = spec_s8_multifile_scaling(None);
-        assert_dpor_complete("S8b_multifile_with_edit(unbounded)", &spec_edit);
+        assert_sleep_sets_complete("S8b_multifile_with_edit(unbounded)", &spec_edit);
     }
-}
-
-#[test]
-fn dst_control_p1_pure_core_bug_caught_by_both() {
-    let mut spec = spec_s1_edit_race(None);
-    spec.cfg.enable_pure_core_bug = true;
-    let (full, dpor) = assert_full_matches_dpor("P1_pure_core_bug(unbounded)", &spec);
-    assert!(full.violation.is_some());
-    assert!(dpor.violation.is_some());
-    assert!(replay_schedule(&spec, &dpor.violation.unwrap().schedule).is_err());
-}
-
-#[test]
-fn dst_control_p2_impure_hidden_state_breaks_dpor() {
-    // Setup opens BOTH a.lean and b.lean, and delivers hover(id=2) to FileWorker(0)
-    // WITHOUT answering it yet. Then concurrently:
-    // - FileWorker(0) (on a.lean) answers hover(id=2) — reads untracked hidden global flag!
-    // - EditorSend sends didChange(b.lean, v2) — sets untracked hidden global flag!
-    // Because a.lean (Worker(0)) and b.lean (EditorState/ClientToHost -> Worker(1)) have
-    // completely disjoint declared DPOR resource sets, if FileWorker(0) runs first and is
-    // slept, DPOR NEVER explores didChange(b.lean) before FileWorker(0) and returns
-    // violated=false, complete=true (FALSE NEGATIVE), while Full catches the violation!
-    let mut init = SimState::new(SimConfig {
-        setup: vec![
-            ClientAction::Send(msg_init(1, false, false)),
-            ClientAction::WaitResponse(json!(1)),
-            ClientAction::Send(msg_initialized()),
-            ClientAction::Send(msg_did_open(URI_A, 1)),
-            ClientAction::Send(msg_did_open(URI_B, 1)),
-        ],
-        script: vec![ClientAction::Send(msg_did_change(URI_B, 2, "def b := 2"))],
-        enable_impure_hidden_bug: true,
-        ..Default::default()
-    });
-    // Deliver hover(id=2, a.lean) right into FileWorker(0)'s inbox before branching
-    init.script = vec![ClientAction::Send(msg_hover(json!(2), URI_A))];
-    init.script_pc = 0;
-    for actor in [
-        ActorId::EditorSend,
-        ActorId::ClientPump,
-        ActorId::HostLoop,
-        ActorId::Writer,
-        ActorId::Watchdog,
-    ] {
-        init.step(actor);
-    }
-    // Now FileWorker(0) is enabled AND EditorSend (didChange b.lean) is enabled!
-    init.script = vec![ClientAction::Send(msg_did_change(URI_B, 2, "def b := 2"))];
-    init.script_pc = 0;
-
-    let spec = Spec {
-        cfg: init.cfg.clone(),
-        always: Box::new(standard_always),
-        at_quiescence: Box::new(|_| Ok(())),
-        required_sometimes: vec![],
-        max_preemptions: None,
-        max_runs: 10_000,
-        stop_on_first_violation: true,
-    };
-
-    // Start DFS with FileWorker(0) as the continuing actor (or explored first) so
-    // the clean ordering FileWorker(0) -> EditorSend is explored first and FileWorker(0)
-    // is added to the sleep set!
-    let run_from = |mode: SearchMode| {
-        let started = Instant::now();
-        let mut report = ExploreReport {
-            runs: 0,
-            quiescent_runs: 0,
-            sleep_pruned: 0,
-            max_depth: 0,
-            complete: true,
-            elapsed_ms: 0.0,
-            sometimes_hits: BTreeMap::new(),
-            outcomes: BTreeSet::new(),
-            violation: None,
-        };
-        let mut schedule = Vec::new();
-        let mut trace = Vec::new();
-        dfs(
-            &spec,
-            mode,
-            init.clone(),
-            Some(ActorId::FileWorker(0)),
-            0,
-            Vec::new(),
-            &mut schedule,
-            &mut trace,
-            &mut report,
-        );
-        report.elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
-        report
-    };
-
-    let full = run_from(SearchMode::Full);
-    let dpor = run_from(SearchMode::Dpor);
-    eprintln!(
-        "[P2_impure_hidden_state] Full: runs={} complete={} violated={:?}",
-        full.runs,
-        full.complete,
-        full.violation.as_ref().map(|v| &v.reason)
-    );
-    eprintln!(
-        "[P2_impure_hidden_state] DPOR: runs={} (pruned={}) complete={} violated={:?}",
-        dpor.runs,
-        dpor.sleep_pruned,
-        dpor.complete,
-        dpor.violation.as_ref().map(|v| &v.reason)
-    );
-    assert!(
-        full.violation.is_some(),
-        "Full MUST catch impure hidden-state bug"
-    );
-    assert!(dpor.complete, "DPOR MUST finish completely");
-    assert!(
-        dpor.violation.is_none(),
-        "DPOR MUST miss the untracked hidden global mutation (demonstrating false negative)"
-    );
 }

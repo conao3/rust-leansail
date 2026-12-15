@@ -168,6 +168,54 @@ def watchdog_failure(client, pending):
     }
 
 
+def worker_inflight_race(client, trials=5):
+    initialize(client)
+    opened(client)
+    wait_document(client)
+    query = {**DOCUMENT, "position": {"line": 0, "character": 4}}
+    expected = client.request("textDocument/hover", query)
+    restarted = 0
+    for _ in range(trials):
+        fatal_before = sum(
+            1
+            for m in client.notifications
+            if m["method"] == "$/lean/fileProgress"
+            and m["params"]["textDocument"]["uri"] == URI
+            and any(info["kind"] == 2 for info in m["params"]["processing"])
+        )
+        old_worker = worker(client)
+        host_pid = client.process.pid
+        os.kill(host_pid, signal.SIGSTOP)
+        try:
+            os.kill(old_worker, signal.SIGKILL)
+            time.sleep(0.15)
+            request = client.start("textDocument/hover", query)
+        finally:
+            os.kill(host_pid, signal.SIGCONT)
+        client.until(
+            lambda fb=fatal_before: (
+                sum(
+                    1
+                    for m in client.notifications
+                    if m["method"] == "$/lean/fileProgress"
+                    and m["params"]["textDocument"]["uri"] == URI
+                    and any(info["kind"] == 2 for info in m["params"]["processing"])
+                )
+                > fb
+            ),
+            timeout=5,
+        )
+        response = client.response(request, timeout=5)
+        assert response.get("result") == expected, (expected, response)
+        new_worker = worker(client)
+        assert new_worker != old_worker
+        wait_document(client)
+        restarted += 1
+    client.notify("textDocument/didClose", DOCUMENT)
+    finish(client)
+    return {"trials": trials, "restarted": restarted}
+
+
 def upstream_worker(client):
     initialize(client)
     text = "def recovered : Nat := 42\n#check recovered\n"
@@ -224,9 +272,18 @@ def main():
                             json.dumps(client.transcript, ensure_ascii=False, indent=2)
                             + "\n"
                         )
+        with Client([str(ROOT / "tests/command"), "--server"]) as client:
+            try:
+                report["worker_inflight_race"] = worker_inflight_race(client)
+            finally:
+                (args.output.parent / "worker_inflight_race.json").write_text(
+                    json.dumps(client.transcript, ensure_ascii=False, indent=2) + "\n"
+                )
     finally:
         args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
-    print("FileWorker と Watchdog の障害検査: 待機中・要求中の 4 ケースに成功しました")
+    print(
+        "FileWorker と Watchdog の障害検査: 待機中・要求中・競合の 5 ケースに成功しました"
+    )
 
 
 if __name__ == "__main__":

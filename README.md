@@ -78,6 +78,16 @@ If the project has dependencies (for example Mathlib), let Lake supply their pat
 lake env leansail server run-server
 ```
 
+The host gives the backend five seconds to drain and exit after the client sends
+an exit notification or closes stdin. To use a different grace period:
+
+```bash
+leansail server run-server --shutdown-timeout-ms 2000
+```
+
+On timeout, the host reports the error on stderr, terminates the backend process
+group (including its workers), and exits with status 255.
+
 ## Editor setup
 
 Leansail is verified with Emacs 31.1 / Eglot 1.24.31 and the built-in LSP client of Neovim 0.12.6. Put `leansail` on PATH and open a file in a Lean 4.35.0 project. With dependency libraries, change the commands below to `lake env leansail server run-server`.
@@ -203,7 +213,7 @@ The native Watchdog manages per-file workers. This boundary stays in place based
 - **Upstream protocol comparison.** `make check-acceptance` sends the same documents and requests to `lean --server` and Leansail and compares all 59 upstream protocol entries: 34 requests, 10 client notifications, 3 server→client requests, 2 server notifications and 10 Widget RPC calls. All 59 match.
 - **Real editors.** `make check-editors` drives pinned Emacs / Eglot and Neovim through startup, diagnostics, hover, go to definition, completion, goal display, continuous typing, close and reopen, and exit, and compares the results with upstream.
 - **LSP conformance.** The [lsp-touchstone](https://github.com/conao3/rust-lsp-touchstone) strict client checks a real session with 0 errors and 0 warnings on both sides.
-- **Cancellation and fault recovery.** Tests kill real FileWorker and Watchdog processes and check that Leansail reports the right errors and recovers the worker.
+- **Transport, cancellation, and fault recovery.** Tests cover partial frames, malformed messages, request ID reuse, cancellation during shutdown, and forced shutdown of a backend with a child process. Separate tests kill real FileWorker and Watchdog processes and verify worker recovery and disconnect errors.
 - **Proofs.** `make check` checks 29 leanfran theorems and 6 native backend equivalence theorems. `make audit` audits the leanfran theorems with leanassay.
 
 [docs/verification.md](docs/verification.md) has the commands, result files, the editor comparison table, error codes and the lsp-touchstone findings. [docs/acceptance.md](docs/acceptance.md) has the per-entry protocol results.

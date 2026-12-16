@@ -11,15 +11,47 @@ flowchart LR
 
 ## Implemented boundary
 
-Rust host は frame header を 64 KiB、本文を 64 MiB に制限し、通常の要求と現在の文書に対する応答を元の本文で転送する。transport は容量を制限した channel を使う。壊れた frame でセッションを終了し、クライアントの EOF で backend の標準入力を閉じる。5 秒以内に終了する backend を待ち、期限を超える場合はプロセスを終了する。Linux では backend に parent-death signal を設定する。native Watchdog がファイルごとの worker を隔離・管理する。
+The Rust host limits LSP headers to 64 KiB and bodies to 64 MiB. A frame
+must have one decimal `Content-Length` header and CRLF line endings. The body
+buffer grows with bytes actually read. A malformed or truncated frame ends
+the session because the next frame boundary cannot be trusted. A complete
+frame with malformed JSON or an invalid JSON-RPC envelope receives an error
+without advancing the lifecycle or registering a request. A malformed backend
+message before exit is treated as a backend disconnect.
 
-lifecycle が `exit` を受理したときは、元の frame を転送した後に backend の標準入力を閉じる。Lean 4.35.0 の Watchdog は `shutdown` 後の `params: {}` 付き `exit` を待機終了の条件に含めず、EOF で終了する。Eglot が送るこの形式でも backend と host を正常終了させる。
+Valid messages not rewritten by the host retain their original body. A
+bounded event channel carries complete frames from the two readers. A
+separate writer sends queued frames to the backend without blocking the event
+loop on backend stdin.
+
+On client EOF or accepted exit, the host drains queued backend input and
+closes the pipe. A single shutdown deadline covers output draining and waiting
+for the backend process. It defaults to five seconds and is configurable with
+the server's `--shutdown-timeout-ms` option. If the deadline expires, the host
+kills the backend process group before reaping its leader. Linux also sets a
+parent-death signal on the backend. Native Lean still manages per-file workers
+during the session.
+
+The host sends the original exit frame before closing backend stdin. Lean
+4.35.0 may wait for EOF after receiving an exit notification with empty-object
+params (Eglot uses this form).
 
 Lifecycle transitions come from the embedded Lean model. It determines whether
 initialization, ordinary client requests, shutdown and exit are accepted.
 Rust associates initialize and shutdown responses with their request IDs and
 applies the generated transitions. Unrelated responses cannot advance the gate.
+Client request IDs must be unique while in flight and can be reused once the
+backend replies. Backend requests with colliding IDs are a separate direction
+and do not complete client requests. While shutdown is pending, the host
+records cancel notifications for ordinary requests but lets the lifecycle gate
+decide which notifications to forward. The backend's initialize and shutdown
+replies remain authoritative for lifecycle transitions.
+
 server からの要求は `initialize` で受け取った capability と照合する。`src/capabilities.rs` の Lean 定義が refresh の capability path、ファイル監視の動的登録の受付、転送・代理応答・拒否を決める。Rust は JSON を読み、登録の全 entry の判定を集約し、応答を元の要求の ID で backend へ返す。refresh の代理応答は `null`、未対応の動的登録の拒否は `-32601` である。対応済みの要求、通常の応答、通知、Lean 拡張と widget RPC は元の frame を転送する。
+
+Malformed registration arrays or entries missing a string ID or method
+receive Invalid Params (`-32602`). Well-formed registration requests still
+go through the Lean capability rules.
 
 capability の定理は refresh の転送に対応宣言が必要なこと、未対応の refresh が代理応答になること、監視の登録に動的登録への対応が必要なこと、登録の許可と拒否、対象外の要求の転送を検査する。JSON の解釈、transport と backend 自体の正しさは証明の範囲に含めず、Rust の単体テストと host を起動する通信テストで検査する。
 

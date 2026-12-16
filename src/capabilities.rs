@@ -100,21 +100,15 @@ impl Capabilities {
             return Action::Forward;
         };
         let declared = model::refresh_capability(method).is_some_and(|path| self.declared(&path));
-        let registrations_allowed =
-            message["params"]["registrations"]
-                .as_array()
-                .is_some_and(|entries| {
-                    entries.iter().all(|entry| {
-                        entry["method"].as_str().is_some_and(|method| {
-                            model::registration_allowed(
-                                method,
-                                self.declared(
-                                    "/workspace/didChangeWatchedFiles/dynamicRegistration",
-                                ),
-                            )
-                        })
-                    })
-                });
+        let status = if method == "client/registerCapability" {
+            self.registrations_allowed(message)
+        } else {
+            Some(true)
+        };
+        let Some(registrations_allowed) = status else {
+            return Action::Reply(json!({"jsonrpc":"2.0", "id":id,
+                "error":{"code":-32602, "message":"Invalid capability registrations"}}));
+        };
         match model::decide(method, declared, registrations_allowed) {
             model::Decision::Forward => Action::Forward,
             model::Decision::Acknowledge => {
@@ -123,6 +117,16 @@ impl Capabilities {
             model::Decision::Unsupported => Action::Reply(json!({"jsonrpc":"2.0", "id":id,
                 "error":{"code":-32601, "message":"Client did not declare dynamic registration support"}})),
         }
+    }
+
+    fn registrations_allowed(&self, message: &Value) -> Option<bool> {
+        let dynamic = self.declared("/workspace/didChangeWatchedFiles/dynamicRegistration");
+        let mut allowed = true;
+        for entry in message.pointer("/params/registrations")?.as_array()? {
+            entry["id"].as_str()?;
+            allowed &= model::registration_allowed(entry["method"].as_str()?, dynamic);
+        }
+        Some(allowed)
     }
 }
 
@@ -191,6 +195,26 @@ mod tests {
             json!({"workspace":{"didChangeWatchedFiles":{"dynamicRegistration":true}}}),
         );
         assert!(matches!(supported.server(&request), Action::Forward));
+    }
+
+    #[test]
+    fn malformed_registrations_are_invalid_params_not_unsupported() {
+        let policy = Capabilities::new(json!({}));
+        for registrations in [
+            json!(null),
+            json!({}),
+            json!([{"method":"$/lean/extension"}]),
+            json!([{"id":"watcher", "method":"workspace/didChangeWatchedFiles"}, {"id":"invalid"}]),
+        ] {
+            let Action::Reply(reply) = policy.server(&json!({
+                "id":"registration", "method":"client/registerCapability",
+                "params":{"registrations":registrations}
+            })) else {
+                panic!("malformed registrations must not be forwarded");
+            };
+            assert_eq!(reply["id"], "registration");
+            assert_eq!(reply["error"]["code"], -32602);
+        }
     }
 
     #[test]

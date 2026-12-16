@@ -1,21 +1,24 @@
+export CARGO_BUILD_JOBS ?= 4
+
 .PHONY: build
 build:
 	$(MAKE) -C native build
-	cargo build -j 4
+	cargo build
 
 .PHONY: check
 check: build
 	nix fmt -- --ci
 	ruff check tests
 	ruff format --check tests
-	cargo clippy --all-targets -j 4 -- -D warnings
+	cargo clippy --all-targets -- -D warnings
 	lake -d lean build --wfail
-	cargo test -j 4
+	cargo test
 	python3 tests/mathlib_upstream_report_test.py
 	python3 tests/index_cache.py
 	python3 tests/workspace_symbols.py
 	python3 tests/completion.py
 	timeout 30s python3 tests/capabilities.py
+	timeout 30s python3 tests/transport.py
 	timeout 60s python3 tests/large_frames.py
 	python3 tests/baseline.py --lean "$$(pwd)/tests/command" --output target/session.json --samples 2 --declarations 30 --edits 2 --regression --lifecycle-check
 	python3 tests/semantic_tokens.py
@@ -42,30 +45,30 @@ check-editors: build
 
 .PHONY: bench-mathlib
 bench-mathlib:
-	cargo build --release -j 4
+	cargo build --release
 	python3 tests/mathlib.py $(BENCH_ARGS)
 
 .PHONY: bench-mathlib-parallel
 bench-mathlib-parallel:
-	cargo build --release -j 4
+	cargo build --release
 	python3 tests/mathlib_parallel.py $(BENCH_ARGS)
 
 .PHONY: bench-mathlib-startup
 bench-mathlib-startup:
-	cargo build --release -j 4
+	cargo build --release
 	python3 tests/mathlib_startup.py --startup-only $(BENCH_ARGS)
 
 .PHONY: bench-mathlib-index
 bench-mathlib-index:
-	cargo build --release -j 4
+	cargo build --release
 	python3 tests/mathlib_startup.py $(BENCH_ARGS)
 
 .PHONY: bench-mathlib-index-prime
 bench-mathlib-index-prime:
-	cargo build --release -j 4
+	cargo build --release
 	python3 tests/mathlib_index_prime.py $(BENCH_ARGS)
 
 .PHONY: bench-mathlib-upstream
 bench-mathlib-upstream:
-	cargo build --release -j 4
+	cargo build --release
 	python3 tests/mathlib_upstream.py $(BENCH_ARGS)

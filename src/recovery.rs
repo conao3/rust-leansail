@@ -86,6 +86,7 @@ pub struct Recovery {
 struct Pending {
     id: Value,
     document: Option<(String, u64)>,
+    cancellable: bool,
     cancelled: bool,
 }
 
@@ -167,6 +168,10 @@ impl Recovery {
         ServerAction::None
     }
 
+    pub fn has_pending(&self, id: &Value) -> bool {
+        self.pending.iter().any(|pending| &pending.id == id)
+    }
+
     pub fn fail_pending(&mut self) -> impl Iterator<Item = Value> + '_ {
         self.pending.drain(..).map(|pending| pending.id)
     }
@@ -181,24 +186,36 @@ impl Recovery {
         self.crashed.contains(uri)
     }
 
+    pub fn observe_cancellation(&mut self, message: &Value) {
+        if message["method"] == "$/cancelRequest"
+            && message.get("id").is_none()
+            && let Some(id) = message.pointer("/params/id")
+            && let Some(pending) = self.pending.iter_mut().find(|pending| &pending.id == id)
+            && pending.cancellable
+        {
+            pending.cancelled = true;
+        }
+    }
+
     pub fn client(&mut self, message: &Value) -> Option<Value> {
         let method = message["method"].as_str()?;
         let params = &message["params"];
-        if method == "$/cancelRequest" {
-            for pending in &mut self.pending {
-                if pending.id == params["id"] {
-                    pending.cancelled = true;
-                }
-            }
-        }
         if let Some(id) = message.get("id") {
-            self.pending.push(Pending {
-                id: id.clone(),
-                document: document_uri(message).and_then(|uri| {
+            // Lifecycle replies must reflect what the backend actually did.
+            let cancellable = !matches!(method, "initialize" | "shutdown");
+            let document = if cancellable {
+                document_uri(message).and_then(|uri| {
                     self.versions
                         .get(uri)
                         .map(|(_, revision)| (uri.to_owned(), *revision))
-                }),
+                })
+            } else {
+                None
+            };
+            self.pending.push(Pending {
+                id: id.clone(),
+                document,
+                cancellable,
                 cancelled: false,
             });
         }
@@ -258,7 +275,7 @@ mod tests {
             recovery.server(&json!({"method":"workspace/inlayHint/refresh","id":"7"})),
             ServerAction::None
         );
-        recovery.client(&json!({"method":"$/cancelRequest","params":{"id":"7"}}));
+        recovery.observe_cancellation(&json!({"method":"$/cancelRequest","params":{"id":"7"}}));
         assert_eq!(
             recovery.server(&json!({"id":7,"result":"current"})),
             ServerAction::None

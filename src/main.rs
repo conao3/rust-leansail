@@ -9,6 +9,7 @@ mod lifecycle;
 mod recovery;
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 
@@ -37,6 +38,9 @@ enum ServerCommand {
     RunServer {
         #[arg(long, env = "LEANSAIL_BACKEND")]
         backend: PathBuf,
+        /// Maximum time in milliseconds to drain and stop the backend after exit or stdin EOF
+        #[arg(long, default_value_t = 5_000, value_parser = clap::value_parser!(u64).range(1..))]
+        shutdown_timeout_ms: u64,
     },
 }
 
@@ -51,8 +55,12 @@ fn main() -> std::process::ExitCode {
     };
     let result = match cli.command {
         Command::Server {
-            command: ServerCommand::RunServer { backend },
-        } => host::run(&backend),
+            command:
+                ServerCommand::RunServer {
+                    backend,
+                    shutdown_timeout_ms,
+                },
+        } => host::run(&backend, Duration::from_millis(shutdown_timeout_ms)),
         Command::IndexCache { commit } => index_cache::run(commit),
     };
     match result {

@@ -77,9 +77,9 @@ The cache theorems protect the stored index identity:
 `.leanfran/rust/cache/` from the embedded Lean blocks. Commit these generated files
 with their source. The source-path hash identifies each generated module.
 
-`audit/` is a separate Lake package using Lean 4.35.0 and leanassay pinned in its
-manifest. Each embedded block has its own audit module because the blocks share
-`namespace model`. Its targets are `transition`, `refreshCapability`,
+`audit/` is a separate Lake package using Lean 4.35.0 and lean-leanassay at
+`bec28b8c18267608db23af7d22b989170011a2d2`. Each embedded block has its own
+audit module because the blocks share `namespace model`. Its targets are `transition`, `refreshCapability`,
 `registrationAllowed`, `decide`, `restartWorker`, `responseDecision`,
 `fatalDecision` and `cacheValid`.
 A generated function called by Rust gets a useful theorem and an `#assay` command
@@ -108,6 +108,9 @@ proof of equivalence.
   on the developer's machine after a change to one of them or its theorems.
 - `nix develop --command make check`: build both backends, format, lint, check Lean
   proofs, run Rust and protocol regressions, compare upstream
-  acceptance and drive Emacs/Eglot and Neovim.
+  acceptance and drive Emacs/Eglot and Neovim. After building the Lean proofs,
+  leankeel checks `lean/LeanRustGen` and the native completion, symbols and trace modules using the
+  six deny rules in `leankeel.toml`. The policy in `native/leankeel.toml`
+  allows unsafe declarations for `native/Main.lean`, which defines the backend entry point.
 - `nix build`: build the packaged host and native backend.
 - `nix develop --command make check-protocol`: check a real LSP session with lsp-touchstone.

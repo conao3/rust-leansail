@@ -38,11 +38,17 @@ def processes(parent):
 
 
 def worker(client):
-    matches = [
-        pid for pid, args in processes(client.process.pid).items() if "--worker" in args
-    ]
-    assert len(matches) == 1, matches
-    return matches[0]
+    deadline = time.monotonic() + 5
+    while True:
+        matches = [
+            pid
+            for pid, args in processes(client.process.pid).items()
+            if "--worker" in args
+        ]
+        if matches or time.monotonic() >= deadline:
+            assert len(matches) == 1, matches
+            return matches[0]
+        time.sleep(0.05)
 
 
 def fatal(client):

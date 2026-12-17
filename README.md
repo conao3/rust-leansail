@@ -214,7 +214,7 @@ The native Watchdog manages per-file workers. This boundary stays in place based
 - **Real editors.** `make check-editors` drives pinned Emacs / Eglot and Neovim through startup, diagnostics, hover, go to definition, completion, goal display, continuous typing, close and reopen, and exit, and compares the results with upstream.
 - **LSP conformance.** The [lsp-touchstone](https://github.com/conao3/rust-lsp-touchstone) strict client checks a real session with 0 errors and 0 warnings on both sides.
 - **Transport, cancellation, and fault recovery.** Tests cover partial frames, malformed messages, request ID reuse, cancellation during shutdown, and forced shutdown of a backend with a child process. Separate tests kill real FileWorker and Watchdog processes and verify worker recovery and disconnect errors.
-- **Proofs.** `make check` checks 29 leanfran theorems and 6 native backend equivalence theorems. `make audit` audits the leanfran theorems with leanassay.
+- **Proofs.** `make check` checks 33 leanfran theorems and 6 native backend equivalence theorems. It runs leankeel on the generated Lean sources and native proof modules after building them. `make audit` audits the leanfran theorems with leanassay.
 
 [docs/verification.md](docs/verification.md) has the commands, result files, the editor comparison table, error codes and the lsp-touchstone findings. [docs/acceptance.md](docs/acceptance.md) has the per-entry protocol results.
 
@@ -234,7 +234,7 @@ nix develop --command make check
 nix build
 ```
 
-`audit/` runs [leanassay](https://github.com/conao3/lean-leanassay) on the generated functions called by Rust. Run `make audit` after changing one of them or its theorems: it fails when a mutant changes a tested result while satisfying every theorem, when a theorem's hypotheses receive no satisfying input, or when a function has no theorem that refutes a mutant.
+`audit/` runs [leanassay](https://github.com/conao3/lean-leanassay) at `bec28b8c18267608db23af7d22b989170011a2d2` on the generated functions called by Rust. Run `make audit` after changing one of them or its theorems: it fails when a mutant changes a tested result while satisfying every theorem, when a theorem's hypotheses receive no satisfying input, or when a function has no theorem that refutes a mutant.
 
 `make check` builds the native backend and the Rust host, then runs format, Clippy, the Lean theorems, Rust unit tests, regression checks, `make check-acceptance` and `make check-editors`. CI runs `make check`, `nix build` and `make check-protocol`. `make bench-mathlib` and the other `bench-mathlib-*` targets measure performance on Mathlib; see [docs/mathlib-benchmark.md](docs/mathlib-benchmark.md).
 

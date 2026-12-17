@@ -27,6 +27,8 @@ OPERATIONS = [
 def wire_results(path, exit_status):
     transcript = [json.loads(line) for line in path.read_text().splitlines()]
     pending = {}
+    cancelled = set()
+    document_revisions = {}
     results = {}
     opened = closed = changes = 0
     shutdown = exit_seen = False
@@ -37,8 +39,14 @@ def wire_results(path, exit_status):
         if "send" in entry:
             message = entry["send"]
             method = message.get("method")
+            params = message.get("params") or {}
+            uri = params.get("textDocument", {}).get("uri")
             if "id" in message and method:
-                pending[message["id"]] = method
+                pending[message["id"]] = (method, uri, document_revisions.get(uri, 0))
+            if method == "$/cancelRequest" and params["id"] in pending:
+                cancelled.add(params["id"])
+            if method in ("textDocument/didChange", "textDocument/didClose"):
+                document_revisions[uri] = document_revisions.get(uri, 0) + 1
             if method == "textDocument/didOpen":
                 opened += 1
                 version = message["params"]["textDocument"]["version"]
@@ -53,13 +61,26 @@ def wire_results(path, exit_status):
         if "receive" in entry:
             message = entry["receive"]
             if "id" in message and "method" not in message:
-                method = pending.pop(message["id"])
+                request_id = message["id"]
+                method, uri, revision = pending.pop(request_id)
+                was_cancelled = request_id in cancelled
+                cancelled.discard(request_id)
                 if "error" in message:
+                    code = message["error"]["code"]
+                    if method == "textDocument/semanticTokens/range":
+                        invalidated = (
+                            uri is not None
+                            and document_revisions.get(uri, 0) != revision
+                        )
+                        assert (code == -32801 and invalidated) or (
+                            code == -32800 and (was_cancelled or invalidated)
+                        ), (method, message)
+                        continue
                     assert method in (
                         "textDocument/semanticTokens/full",
                         "textDocument/documentColor",
                         "textDocument/inlayHint",
-                    ) and message["error"]["code"] in (-32800, -32801), (
+                    ) and code in (-32800, -32801), (
                         method,
                         message,
                     )

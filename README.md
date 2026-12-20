@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.png" alt="Leansail: a Lean language server with a Rust host" width="880">
+  <img src="docs/assets/banner.png" alt="leansail: a Lean language server with a Rust host" width="880">
 </p>
 
 <p align="center"><strong>A Lean language server with a Rust host and Lean-verified lifecycle rules</strong></p>
@@ -24,19 +24,19 @@
   <a href="https://github.com/conao3/rust-lsp-touchstone">lsp-touchstone</a>
 </p>
 
-# Leansail
+# leansail
 
-Leansail is a drop-in replacement for `lean --server` in Lean 4.35.0 projects. Your editor talks LSP to it the same way, and tests check that it returns the same responses as upstream Lean.
+leansail is a drop-in replacement for `lean --server` in Lean 4.35.0 projects. Your editor talks LSP to it the same way, and tests check that it returns the same responses as upstream Lean.
 
 It answers the slow requests faster on large projects. On Mathlib, repeated document highlight, semantic tokens, completion and workspace symbol search take a fraction of the upstream time, the project index is ready sooner, and the server uses less memory. The rules for the LSP lifecycle, client capabilities and stale responses are written in Lean, proved there, and compiled into the Rust host with [leanfran](https://github.com/conao3/lean-leanfran). Tests compare its responses with upstream across all 59 upstream protocol entries, and real Emacs and Neovim sessions check the editor experience.
 
-Leansail supports Lean 4.35.0 only. Its backend embeds `Lean.Server` from that release, so start it in Lean 4.35.0 projects. The Nix flake builds for x86_64-linux and aarch64-darwin, and CI runs on Linux.
+leansail supports Lean 4.35.0 only. Its backend embeds `Lean.Server` from that release, so start it in Lean 4.35.0 projects. The Nix flake builds for x86_64-linux and aarch64-darwin, and CI runs on Linux.
 
 The name pairs `Lean` with a 4-letter English word (`sail`, from sailing-ship terminology), matching the naming pattern of its sibling Rust tools for Lean 4 ([Leankeel](https://github.com/conao3/rust-leankeel) and [Leanwake](https://github.com/conao3/rust-leanwake)).
 
 ## Highlights
 
-Numbers below are medians for `IntegralEqImproper.lean` in Mathlib v4.35.0 with 3 documents open, on an Intel Core i5-8400 (6 cores). Ratios are upstream / Leansail, so higher is better for Leansail.
+Numbers below are medians for `IntegralEqImproper.lean` in Mathlib v4.35.0 with 3 documents open, on an Intel Core i5-8400 (6 cores). Ratios are upstream / leansail, so higher is better for leansail.
 
 - Repeated document highlight: 672.346 ms vs 0.924 ms (727.37x).
 - Repeated semantic tokens: 74.716 ms vs 3.963 ms (18.85x).
@@ -50,7 +50,7 @@ See [Performance](#performance) for the trade-offs.
 
 ## Install and run
 
-Leansail ships as a Nix flake. The package bundles the native backend and its matching Lean toolchain.
+leansail ships as a Nix flake. The package bundles the native backend and its matching Lean toolchain.
 
 Install the `leansail` command:
 
@@ -90,7 +90,7 @@ group (including its workers), and exits with status 255.
 
 ## Editor setup
 
-Leansail is verified with Emacs 31.1 / Eglot 1.24.31 and the built-in LSP client of Neovim 0.12.6. Put `leansail` on PATH and open a file in a Lean 4.35.0 project. With dependency libraries, change the commands below to `lake env leansail server run-server`.
+leansail is verified with Emacs 31.1 / Eglot 1.24.31 and the built-in LSP client of Neovim 0.12.6. Put `leansail` on PATH and open a file in a Lean 4.35.0 project. With dependency libraries, change the commands below to `lake env leansail server run-server`.
 
 ### Emacs / Eglot
 
@@ -169,11 +169,11 @@ end, {})
 
 ## Performance
 
-Official Lean 4.35.0 `lean --server` and Leansail (release host with the native backend) run alternately on the same Mathlib v4.35.0 Lake workspace on helios (Intel Core i5-8400, 6 cores). Each session keeps 3 documents open and measures requests after analysis and index preparation finish. Each configuration runs 5 sessions. First requests have 5 samples each, and repeated requests have 50 samples each. Leansail loads a prebuilt persistent index, and every compared run requires a cache hit.
+Official Lean 4.35.0 `lean --server` and leansail (release host with the native backend) run alternately on the same Mathlib v4.35.0 Lake workspace on helios (Intel Core i5-8400, 6 cores). Each session keeps 3 documents open and measures requests after analysis and index preparation finish. Each configuration runs 5 sessions. First requests have 5 samples each, and repeated requests have 50 samples each. leansail loads a prebuilt persistent index, and every compared run requires a cache hit.
 
-Medians for `IntegralEqImproper.lean`. Ratios are upstream / Leansail; above 1 means Leansail is faster or smaller.
+Medians for `IntegralEqImproper.lean`. Ratios are upstream / leansail; above 1 means leansail is faster or smaller.
 
-| Item | Upstream | Leansail | Ratio |
+| Item | Upstream | leansail | Ratio |
 | --- | ---: | ---: | ---: |
 | Highlight, first (ms) | 673.635 | 117.852 | 5.72 |
 | Highlight, repeated (ms) | 672.346 | 0.924 | 727.37 |
@@ -210,7 +210,7 @@ The native Watchdog manages per-file workers. This boundary stays in place based
 
 ## Compatibility and testing
 
-- **Upstream protocol comparison.** `make check-acceptance` sends the same documents and requests to `lean --server` and Leansail and compares all 59 upstream protocol entries: 34 requests, 10 client notifications, 3 server→client requests, 2 server notifications and 10 Widget RPC calls. All 59 match.
+- **Upstream protocol comparison.** `make check-acceptance` sends the same documents and requests to `lean --server` and leansail and compares all 59 upstream protocol entries: 34 requests, 10 client notifications, 3 server→client requests, 2 server notifications and 10 Widget RPC calls. All 59 match.
 - **Real editors.** `make check-editors` drives pinned Emacs / Eglot and Neovim through startup, diagnostics, hover, go to definition, completion, goal display, continuous typing, close and reopen, and exit, and compares the results with upstream.
 - **LSP conformance.** The [lsp-touchstone](https://github.com/conao3/rust-lsp-touchstone) strict client checks a real session with 0 errors and 0 warnings on both sides.
 - **Transport, cancellation, and fault recovery.** Tests cover partial frames, malformed messages, request ID reuse, cancellation during shutdown, and forced shutdown of a backend with a child process. Separate tests kill real FileWorker and Watchdog processes and verify worker recovery and disconnect errors.

@@ -391,7 +391,7 @@ L 0 2
      </g>
     </g>
     <g id="text_5">
-     <!-- 本家 / Leansail（対数軸、1 より大きいと短縮） -->
+     <!-- 本家 / leansail（対数軸、1 より大きいと短縮） -->
      <g transform="translate(155.96231 397.82875) scale(0.1 -0.1)">
       <defs>
        <path id="HaranoAjiGothic-Regular-e8a" d="M 3450 5370 
@@ -2699,7 +2699,7 @@ L 800.910148 80.60625
      </g>
     </g>
     <g id="text_20">
-     <!-- 本家 / Leansail（対数軸、1 より大きいと短縮） -->
+     <!-- 本家 / leansail（対数軸、1 より大きいと短縮） -->
      <g transform="translate(560.36231 397.82875) scale(0.1 -0.1)">
       <use xlink:href="#HaranoAjiGothic-Regular-e8a"/>
       <use xlink:href="#HaranoAjiGothic-Regular-548" transform="translate(100 0)"/>
@@ -3320,7 +3320,7 @@ L 1205.310148 80.60625
      </g>
     </g>
     <g id="text_35">
-     <!-- 本家 / Leansail（対数軸、1 より大きいと短縮） -->
+     <!-- 本家 / leansail（対数軸、1 より大きいと短縮） -->
      <g transform="translate(964.76231 397.82875) scale(0.1 -0.1)">
       <use xlink:href="#HaranoAjiGothic-Regular-e8a"/>
       <use xlink:href="#HaranoAjiGothic-Regular-548" transform="translate(100 0)"/>
@@ -3629,7 +3629,7 @@ z
    </g>
   </g>
   <g id="text_46">
-   <!-- 公式 Lean 4.35.0 と Leansail：解析・索引準備後の要求 -->
+   <!-- 公式 Lean 4.35.0 と leansail：解析・索引準備後の要求 -->
    <g transform="translate(463.53375 19.2) scale(0.12 -0.12)">
     <defs>
      <path id="HaranoAjiGothic-Regular-7ac" d="M 2560 5043 

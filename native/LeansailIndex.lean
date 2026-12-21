@@ -136,6 +136,7 @@ partial def symbolMainLoop (clientTask : ServerTask ServerEvent) : ServerM Unit 
         s!"Server process for {uri} crashed, {errorCausePointer}."
       writeMessage <| mkFileProgressAtPosNotification doc 0 (kind := LeanFileProgressKind.fatalError)
       setWorkerState fw .crashed
+      leansailTrace "worker_crashed" uri
       symbolMainLoop clientTask
     | WorkerEvent.terminated =>
       throwServerError

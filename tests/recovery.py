@@ -4,6 +4,7 @@ import os
 import shutil
 import signal
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -174,12 +175,33 @@ def watchdog_failure(client, pending):
     }
 
 
-def worker_inflight_race(client, trials=5):
+def wait_for_crash(directory, count):
+    # The host is stopped, so the fatal progress frame must be queued by the
+    # Watchdog before we queue the competing request. Ignore partial trace lines.
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        crashes = 0
+        for path in directory.glob("trace.*.jsonl"):
+            for line in path.read_bytes().splitlines(keepends=True):
+                if line.endswith(b"\n"):
+                    event = json.loads(line)
+                    if event["event"] == "worker_crashed" and event["detail"] == URI:
+                        crashes += 1
+        if crashes == count:
+            return
+        time.sleep(0.01)
+    raise TimeoutError(f"Watchdog did not report worker crash {count}")
+
+
+def worker_inflight_race(client, directory, trials=5):
     initialize(client)
-    opened(client)
+    # Keep the five-second recovery deadline independent of loading the RPC
+    # fixture's Lean imports and running its deliberately slow commands.
+    opened(client, "def twice (n : Nat) := n + n\nexample : twice 2 = 4 := rfl\n")
     wait_document(client)
-    query = {**DOCUMENT, "position": {"line": 0, "character": 4}}
+    query = {**DOCUMENT, "position": {"line": 1, "character": 12}}
     expected = client.request("textDocument/hover", query)
+    assert "twice" in expected["contents"]["value"], expected
     restarted = 0
     for _ in range(trials):
         fatal_before = sum(
@@ -194,7 +216,7 @@ def worker_inflight_race(client, trials=5):
         os.kill(host_pid, signal.SIGSTOP)
         try:
             os.kill(old_worker, signal.SIGKILL)
-            time.sleep(0.15)
+            wait_for_crash(directory, restarted + 1)
             request = client.start("textDocument/hover", query)
         finally:
             os.kill(host_pid, signal.SIGCONT)
@@ -212,7 +234,7 @@ def worker_inflight_race(client, trials=5):
             timeout=5,
         )
         response = client.response(request, timeout=5)
-        assert response.get("result") == expected, (expected, response)
+        assert "error" not in response and response["result"] == expected, response
         new_worker = worker(client)
         assert new_worker != old_worker
         wait_document(client)
@@ -278,9 +300,17 @@ def main():
                             json.dumps(client.transcript, ensure_ascii=False, indent=2)
                             + "\n"
                         )
-        with Client([str(ROOT / "tests/command"), "--server"]) as client:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            Client(
+                [str(ROOT / "tests/command"), "--server"],
+                env=dict(os.environ, LEANSAIL_TRACE=str(Path(directory) / "trace")),
+            ) as client,
+        ):
             try:
-                report["worker_inflight_race"] = worker_inflight_race(client)
+                report["worker_inflight_race"] = worker_inflight_race(
+                    client, Path(directory)
+                )
             finally:
                 (args.output.parent / "worker_inflight_race.json").write_text(
                     json.dumps(client.transcript, ensure_ascii=False, indent=2) + "\n"

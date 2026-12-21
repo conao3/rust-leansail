@@ -50,9 +50,21 @@ See [Performance](#performance) for the trade-offs.
 
 ## Install and run
 
-leansail ships as a Nix flake. The package bundles the native backend and its matching Lean toolchain.
+Install the Rust CLI from crates.io with Cargo.
 
-Install the `leansail` command:
+```sh
+cargo install leansail
+```
+
+The CLI also needs the native Lean backend. From a matching
+checkout of this repository with Lean and Lake 4.35.0 on your PATH, run
+
+```sh
+make -C native build
+export LEANSAIL_BACKEND="$PWD/native/.lake/build/bin/leansail-backend"
+```
+
+The Nix package bundles the native backend and its matching Lean toolchain.
 
 ```bash
 nix profile add github:conao3/rust-leansail
@@ -239,6 +251,15 @@ nix build
 `make check` builds the native backend and the Rust host, then runs format, Clippy, the Lean theorems, Rust unit tests, regression checks, `make check-acceptance` and `make check-editors`. CI runs `make check`, `nix build` and `make check-protocol`. `make bench-mathlib` and the other `bench-mathlib-*` targets measure performance on Mathlib; see [docs/mathlib-benchmark.md](docs/mathlib-benchmark.md).
 
 When you change Lean definitions, commit `lean/` and `.leanfran/rust/cache/` together. The pinned leanfran of the development environment generates them, and Rust builds that use the cache read the generated code.
+
+## Release
+
+Maintainers can publish a patch release from `master` with the following command.
+Use `minor` or `major` for a larger version bump.
+
+```sh
+gh workflow run release.yml --repo conao3/rust-leansail --ref master -f version_bump=patch
+```
 
 ## License
 

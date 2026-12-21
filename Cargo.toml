@@ -5,7 +5,8 @@ edition = "2024"
 description = "A Lean language server with a Rust host and Lean-verified lifecycle rules"
 license = "Apache-2.0"
 repository = "https://github.com/conao3/rust-leansail"
-publish = false
+readme = "README.md"
+exclude = ["/docs", "/results"]
 
 [dependencies]
 clap = { version = "4", features = ["derive", "env"] }

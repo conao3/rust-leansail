@@ -114,3 +114,12 @@ proof of equivalence.
   allows unsafe declarations for `native/Main.lean`, which defines the backend entry point.
 - `nix build`: build the packaged host and native backend.
 - `nix develop --command make check-protocol`: check a real LSP session with lsp-touchstone.
+
+## Release
+
+Maintainers can publish a patch release from `master` with the following command.
+Use `minor` or `major` for a larger version bump.
+
+```sh
+gh workflow run release.yml --repo conao3/rust-leansail --ref master -f version_bump=patch
+```

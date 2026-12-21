@@ -36,18 +36,6 @@ def run(command, cwd, **kwargs):
     return subprocess.run(command, cwd=cwd, check=True, text=True, **kwargs)
 
 
-def use_toolchain(toolchain):
-    # Lean loads its git hash from libleanshared. An inherited library path
-    # takes precedence over the official executable's RUNPATH.
-    for key, directory in (
-        ("PATH", toolchain / "bin"),
-        ("LD_LIBRARY_PATH", toolchain / "lib/lean"),
-    ):
-        previous = os.environ.get(key)
-        os.environ[key] = str(directory) + (os.pathsep + previous if previous else "")
-    os.environ["LEAN_SYSROOT"] = str(toolchain)
-
-
 def prepare(workspace):
     environment = dict(os.environ, MATHLIB_NO_CACHE_ON_UPDATE="1")
     workspace.mkdir(parents=True, exist_ok=True)
@@ -562,7 +550,10 @@ def main(session_runner=session, backend_builder=build_backend):
         parser.error("再試行の間隔と上限は正数にしてください")
     if args.toolchain:
         args.toolchain = args.toolchain.resolve()
-        use_toolchain(args.toolchain)
+        os.environ["PATH"] = (
+            str(args.toolchain / "bin") + os.pathsep + os.environ["PATH"]
+        )
+        os.environ["LEAN_SYSROOT"] = str(args.toolchain)
     if args.samples < 1 or args.repetitions < 1 or args.edits < 2 or args.edits % 2:
         parser.error("標本と反復は正数、編集回数は 2 以上の偶数にしてください")
     if platform.system() != "Linux":

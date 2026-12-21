@@ -25,7 +25,8 @@ jobs:
             ~/.cache/mathlib
             ~/.elan
             target/mathlib
-          key: mathlib-${{ runner.os }}-4.35.0-56a005855ea17e0b0958f73ec801ae140b0a1679
+          # Nix's elan embeds the pinned glibc loader path in installed binaries.
+          key: mathlib-${{ runner.os }}-4.35.0-56a005855ea17e0b0958f73ec801ae140b0a1679-${{ hashFiles('flake.lock') }}
       - run: nix develop --command python3 tests/bench_mathlib_upstream.py --samples 3 --repetitions 2 --output-dir target/ci-results
       - uses: actions/upload-artifact@v7.0.2
         if: always()

@@ -29,7 +29,7 @@
         let
           backend = pkgs.stdenv.mkDerivation {
             pname = "leansail-backend";
-            version = "0.1.0";
+            version = "0.1.1";
             src = ./native;
             nativeBuildInputs = [ pkgs.lean4 ];
             buildPhase = ''
@@ -43,7 +43,7 @@
           };
           host = pkgs.rustPlatform.buildRustPackage {
             pname = "leansail";
-            version = "0.1.0";
+            version = "0.1.1";
             src = pkgs.lib.cleanSource ./.;
             cargoLock.lockFile = ./Cargo.lock;
             nativeBuildInputs = [ pkgs.makeWrapper ];

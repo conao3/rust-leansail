@@ -7,7 +7,7 @@ import platform
 import subprocess
 from pathlib import Path
 
-from mathlib import FILES, REVISION, ROOT, build_backend, stats
+from mathlib import FILES, REVISION, ROOT, build_backend, stats, use_toolchain
 
 
 def report(data):
@@ -121,24 +121,24 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     if (output / "raw.json").exists():
         parser.error("raw.json already exists; choose a fresh --output-dir")
-    subprocess.run(
-        [
-            "nix",
-            "shell",
-            "--inputs-from",
-            str(ROOT),
-            "nixpkgs#elan",
-            "--command",
-            "elan",
-            "toolchain",
-            "install",
-            "leanprover/lean4:v4.35.0",
-        ],
-        check=True,
-    )
-    toolchain = Path.home() / ".elan/toolchains/leanprover--lean4---v4.35.0"
-    os.environ["PATH"] = str(toolchain / "bin") + os.pathsep + os.environ["PATH"]
-    os.environ["LEAN_SYSROOT"] = str(toolchain)
+    elan = [
+        "nix",
+        "shell",
+        "--inputs-from",
+        str(ROOT),
+        "nixpkgs#elan",
+        "--command",
+        "elan",
+    ]
+    release = "leanprover/lean4:v4.35.0"
+    subprocess.run([*elan, "toolchain", "install", release], check=True)
+    lean = subprocess.check_output(
+        [*elan, "which", "lean"],
+        env=dict(os.environ, ELAN_TOOLCHAIN=release),
+        text=True,
+    ).strip()
+    toolchain = Path(lean).resolve(strict=True).parent.parent
+    use_toolchain(toolchain)
     common = ["--toolchain", str(toolchain)]
 
     def python(script, *extra):

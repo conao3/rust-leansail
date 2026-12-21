@@ -78,7 +78,7 @@ The cache theorems protect the stored index identity:
 with their source. The source-path hash identifies each generated module.
 
 `audit/` is a separate Lake package using Lean 4.35.0 and lean-leanassay at
-`bec28b8c18267608db23af7d22b989170011a2d2`. Each embedded block has its own
+`da091b2d76c449ecb2894de1e7f9650c5a2edb0f`. Each embedded block has its own
 audit module because the blocks share `namespace model`. Its targets are `transition`, `refreshCapability`,
 `registrationAllowed`, `decide`, `restartWorker`, `responseDecision`,
 `fatalDecision` and `cacheValid`.

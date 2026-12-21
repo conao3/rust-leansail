@@ -1,4 +1,4 @@
-import Assay
+import Leanassay
 import LeanRustGen.Embed.leansail.h5908412676dfb98b.model
 
 -- Test both outcomes without discarding samples where the cache fields differ.

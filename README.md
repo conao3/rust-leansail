@@ -234,7 +234,7 @@ nix develop --command make check
 nix build
 ```
 
-`audit/` runs [leanassay](https://github.com/conao3/lean-leanassay) at `bec28b8c18267608db23af7d22b989170011a2d2` on the generated functions called by Rust. Run `make audit` after changing one of them or its theorems: it fails when a mutant changes a tested result while satisfying every theorem, when a theorem's hypotheses receive no satisfying input, or when a function has no theorem that refutes a mutant.
+`audit/` runs [leanassay](https://github.com/conao3/lean-leanassay) at `da091b2d76c449ecb2894de1e7f9650c5a2edb0f` on the generated functions called by Rust. Run `make audit` after changing one of them or its theorems: it fails when a mutant changes a tested result while satisfying every theorem, when a theorem's hypotheses receive no satisfying input, or when a function has no theorem that refutes a mutant.
 
 `make check` builds the native backend and the Rust host, then runs format, Clippy, the Lean theorems, Rust unit tests, regression checks, `make check-acceptance` and `make check-editors`. CI runs `make check`, `nix build` and `make check-protocol`. `make bench-mathlib` and the other `bench-mathlib-*` targets measure performance on Mathlib; see [docs/mathlib-benchmark.md](docs/mathlib-benchmark.md).
 

@@ -1,4 +1,4 @@
-import Assay
+import Leanassay
 import LeanRustGen.Embed.leansail.h415003eb60708adb.model
 
 #assay model.refreshCapability using

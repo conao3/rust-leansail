@@ -27,6 +27,7 @@ enum Command {
         #[arg(long)]
         commit: bool,
     },
+    /// Manage and run the LSP server host
     Server {
         #[command(subcommand)]
         command: ServerCommand,
@@ -35,7 +36,9 @@ enum Command {
 
 #[derive(Subcommand)]
 enum ServerCommand {
+    /// Start the LSP host over stdio and supervise the native Lean backend
     RunServer {
+        /// Path to the native Lean backend executable
         #[arg(long, env = "LEANSAIL_BACKEND")]
         backend: PathBuf,
         /// Maximum time in milliseconds to drain and stop the backend after exit or stdin EOF

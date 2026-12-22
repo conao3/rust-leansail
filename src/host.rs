@@ -17,27 +17,38 @@ use crate::recovery::{Recovery, ServerAction};
 struct Trace(Option<std::fs::File>);
 
 impl Trace {
-    fn new() -> io::Result<Self> {
-        Ok(Self(
-            std::env::var_os("LEANSAIL_TRACE")
-                .map(|path| {
-                    std::fs::OpenOptions::new()
-                        .append(true)
-                        .create(true)
-                        .open(format!(
-                            "{}.{pid}.jsonl",
-                            Path::new(&path).display(),
-                            pid = std::process::id()
-                        ))
-                })
-                .transpose()?,
-        ))
+    fn from_path(prefix: Option<std::ffi::OsString>) -> Self {
+        let Some(mut path) = prefix.filter(|value| !value.is_empty()) else {
+            return Self(None);
+        };
+        path.push(format!(".{}.jsonl", std::process::id()));
+        match std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(&path)
+        {
+            Ok(file) => Self(Some(file)),
+            Err(error) => {
+                eprintln!(
+                    "leansail: disabling trace {}: {error}",
+                    Path::new(&path).display()
+                );
+                Self(None)
+            }
+        }
     }
 
-    fn event(&mut self, event: &str) -> io::Result<()> {
+    fn new() -> Self {
+        Self::from_path(std::env::var_os("LEANSAIL_TRACE"))
+    }
+
+    fn event(&mut self, event: &str) {
         use std::io::Write;
 
-        if let Some(file) = self.0.as_mut() {
+        let Some(file) = self.0.as_mut() else {
+            return;
+        };
+        let result = (|| -> io::Result<()> {
             let mut ts = libc::timespec {
                 tv_sec: 0,
                 tv_nsec: 0,
@@ -51,8 +62,52 @@ impl Trace {
                 "{}",
                 json!({"event":event, "ns":ns, "pid":std::process::id()})
             )?;
+            file.flush()
+        })();
+        if let Err(error) = result {
+            eprintln!("leansail: disabling trace after write failure: {error}");
+            self.0 = None;
         }
-        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum DisconnectReason {
+    BodyTooLarge,
+    InvalidFrame(String),
+    InvalidJson(&'static str),
+    Eof,
+    WriteFailed,
+    QueueOverflow,
+}
+
+impl DisconnectReason {
+    fn from_read_error(error: &io::Error) -> Self {
+        let detail = error.to_string();
+        if detail.contains("exceeds 64 MiB") {
+            Self::BodyTooLarge
+        } else {
+            Self::InvalidFrame(detail)
+        }
+    }
+
+    fn from_sink(overflowed: bool) -> Self {
+        if overflowed {
+            Self::QueueOverflow
+        } else {
+            Self::WriteFailed
+        }
+    }
+
+    fn summary(&self) -> String {
+        match self {
+            Self::BodyTooLarge => "backend frame exceeded 64 MiB limit".to_owned(),
+            Self::InvalidFrame(detail) => format!("invalid backend LSP frame: {detail}"),
+            Self::InvalidJson(detail) => format!("invalid backend message: {detail}"),
+            Self::Eof => "backend stdout closed unexpectedly".to_owned(),
+            Self::WriteFailed => "failed to write to backend stdin".to_owned(),
+            Self::QueueOverflow => "backend write queue exceeded 256 MiB limit".to_owned(),
+        }
     }
 }
 
@@ -313,19 +368,14 @@ impl Session {
     fn disconnect_backend(
         &mut self,
         stdout: &mut impl io::Write,
-        overflowed: bool,
+        reason: DisconnectReason,
     ) -> io::Result<Flow> {
+        let summary = reason.summary();
         let pending: Vec<Value> = self.recovery.fail_pending().collect();
-        let detail = if overflowed {
-            "Connection to the native Lean backend closed (write queue limit exceeded)"
-        } else {
-            "Connection to the native Lean backend closed"
-        };
-        let notice = if overflowed {
-            "Connection to the native Lean backend closed (write queue limit exceeded). Restart the language server."
-        } else {
-            "Connection to the native Lean backend closed. Restart the language server."
-        };
+        let detail = format!("Connection to the native Lean backend closed ({summary})");
+        let notice = format!(
+            "Connection to the native Lean backend closed ({summary}). Restart the language server."
+        );
         for id in pending {
             let reply = json!({"jsonrpc":"2.0", "id":id,
                 "error":{"code":-32603,"message":detail}});
@@ -336,11 +386,7 @@ impl Session {
         self.write_client(stdout, &serde_json::to_vec(&notification)?)?;
         Err(io::Error::new(
             io::ErrorKind::UnexpectedEof,
-            if overflowed {
-                "native Lean backend write queue exceeded 256 MiB limit"
-            } else {
-                "connection to the native Lean backend closed before exit"
-            },
+            format!("connection to the native Lean backend closed before exit ({summary})"),
         ))
     }
 
@@ -349,7 +395,7 @@ impl Session {
         event: Event,
         stdout: &mut impl io::Write,
         backend: &mut impl BackendSink,
-        trace: &mut impl FnMut(&str) -> io::Result<()>,
+        trace: &mut impl FnMut(&str),
     ) -> io::Result<Flow> {
         match event {
             Event::Client(_) | Event::ClientClosed | Event::Failed(_, true) if self.closed => {}
@@ -382,12 +428,15 @@ impl Session {
                             && !self.gate.exited()
                             && !self.closed
                         {
-                            return self.disconnect_backend(stdout, backend.overflowed());
+                            return self.disconnect_backend(
+                                stdout,
+                                DisconnectReason::from_sink(backend.overflowed()),
+                            );
                         }
                         if message.get("method").and_then(Value::as_str)
                             == Some("textDocument/didOpen")
                         {
-                            trace("did_open_forwarded")?;
+                            trace("did_open_forwarded");
                         }
                     }
                     Action::Drop => {}
@@ -406,15 +455,18 @@ impl Session {
                 }
                 let message = match parse_message(&body) {
                     Ok(message) => message,
-                    Err(_) => return self.disconnect_backend(stdout, false),
+                    Err((_, _, detail)) => {
+                        return self
+                            .disconnect_backend(stdout, DisconnectReason::InvalidJson(detail));
+                    }
                 };
                 if message.pointer("/result/capabilities").is_some() {
-                    trace("initialize_response")?;
+                    trace("initialize_response");
                 }
                 if message.get("method").and_then(Value::as_str)
                     == Some("textDocument/publishDiagnostics")
                 {
-                    trace("publish_diagnostics")?;
+                    trace("publish_diagnostics");
                 }
                 let (reply, restart) = match self.recovery.server(&message) {
                     ServerAction::None => (None, None),
@@ -427,7 +479,10 @@ impl Session {
                     && !self.closed
                     && !backend.send(serde_json::to_vec(&restart)?)
                 {
-                    return self.disconnect_backend(stdout, backend.overflowed());
+                    return self.disconnect_backend(
+                        stdout,
+                        DisconnectReason::from_sink(backend.overflowed()),
+                    );
                 }
                 let body = if let Some(reply) = &reply {
                     serde_json::to_vec(reply)?
@@ -443,7 +498,10 @@ impl Session {
                             && !self.gate.exited()
                             && !self.closed
                         {
-                            return self.disconnect_backend(stdout, backend.overflowed());
+                            return self.disconnect_backend(
+                                stdout,
+                                DisconnectReason::from_sink(backend.overflowed()),
+                            );
                         }
                     }
                 }
@@ -454,18 +512,22 @@ impl Session {
             }
             Event::ServerClosed => {
                 if !self.gate.exited() && !self.closed {
-                    return self.disconnect_backend(stdout, false);
+                    return self.disconnect_backend(stdout, DisconnectReason::Eof);
                 }
                 return Ok(Flow::Stop);
             }
             Event::WriteFailed => {
                 if !self.gate.exited() && !self.closed {
-                    return self.disconnect_backend(stdout, backend.overflowed());
+                    return self.disconnect_backend(
+                        stdout,
+                        DisconnectReason::from_sink(backend.overflowed()),
+                    );
                 }
             }
-            Event::Failed(_, false) => {
+            Event::Failed(error, false) => {
                 if !self.gate.exited() && !self.closed {
-                    return self.disconnect_backend(stdout, false);
+                    return self
+                        .disconnect_backend(stdout, DisconnectReason::from_read_error(&error));
                 }
                 return Ok(Flow::Stop);
             }
@@ -600,8 +662,8 @@ fn shutdown_timed_out() -> io::Error {
 }
 
 pub fn run(path: &Path, shutdown_timeout: Duration) -> io::Result<i32> {
-    let mut trace = Trace::new()?;
-    trace.event("host_main")?;
+    let mut trace = Trace::new();
+    trace.event("host_main");
     let mut command = Command::new(path);
     command
         .process_group(0)
@@ -626,11 +688,20 @@ pub fn run(path: &Path, shutdown_timeout: Duration) -> io::Result<i32> {
             });
         }
     }
+    let child = command.spawn().map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!(
+                "failed to spawn native Lean backend '{}': {error} (verify --backend or LEANSAIL_BACKEND)",
+                path.display()
+            ),
+        )
+    })?;
     let mut backend = Backend {
-        child: command.spawn()?,
+        child,
         reaped: false,
     };
-    trace.event("backend_spawned")?;
+    trace.event("backend_spawned");
     let backend_stdin = backend.child.stdin.take().unwrap();
     let output = backend.child.stdout.take().unwrap();
     let (events, receive) = mpsc::sync_channel(64);
@@ -718,7 +789,7 @@ mod tests {
             };
             assert_eq!(
                 session
-                    .handle(event, &mut self.bytes, &mut self.sink, &mut |_| Ok(()))
+                    .handle(event, &mut self.bytes, &mut self.sink, &mut |_| {})
                     .unwrap(),
                 Flow::Continue,
             );
@@ -917,7 +988,7 @@ mod tests {
                     Event::Server(notif.clone()),
                     &mut broken,
                     &mut output.sink,
-                    &mut |_| Ok(())
+                    &mut |_| {}
                 )
                 .unwrap(),
             Flow::Continue
@@ -929,7 +1000,7 @@ mod tests {
                     Event::Client(exit_body),
                     &mut broken,
                     &mut output.sink,
-                    &mut |_| Ok(())
+                    &mut |_| {}
                 )
                 .unwrap(),
             Flow::Continue
@@ -941,7 +1012,7 @@ mod tests {
                     Event::Server(notif),
                     &mut broken,
                     &mut output.sink,
-                    &mut |_| Ok(())
+                    &mut |_| {}
                 )
                 .unwrap(),
             Flow::Continue
@@ -952,7 +1023,7 @@ mod tests {
                     Event::ServerClosed,
                     &mut broken,
                     &mut output.sink,
-                    &mut |_| Ok(())
+                    &mut |_| {}
                 )
                 .unwrap(),
             Flow::Stop
@@ -979,7 +1050,7 @@ mod tests {
                     Event::Client(hover),
                     &mut output.bytes,
                     &mut sink,
-                    &mut |_| Ok(())
+                    &mut |_| {}
                 )
                 .unwrap(),
             Flow::Continue
@@ -996,7 +1067,7 @@ mod tests {
                 Event::Client(oversized),
                 &mut output.bytes,
                 &mut sink,
-                &mut |_| Ok(()),
+                &mut |_| {},
             )
             .unwrap_err();
         assert!(
@@ -1011,5 +1082,45 @@ mod tests {
         assert_eq!(replies[0]["id"], 42);
         assert_eq!(replies[0]["error"]["code"], -32603);
         assert_eq!(replies[1]["method"], "window/showMessage");
+    }
+
+    #[test]
+    fn trace_ignores_empty_prefix_preserves_non_utf8_and_disables_on_write_error() {
+        use std::os::unix::ffi::OsStringExt;
+
+        let mut disabled = Trace::from_path(Some(std::ffi::OsString::new()));
+        assert!(disabled.0.is_none());
+        disabled.event("ignored");
+
+        let mut unwritable = Trace::from_path(Some("/nonexistent-leansail-dir/trace".into()));
+        assert!(unwritable.0.is_none());
+        unwritable.event("ignored");
+
+        if Path::new("/dev/full").exists() {
+            let mut full = Trace(
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .open("/dev/full")
+                    .ok(),
+            );
+            assert!(full.0.is_some());
+            full.event("write_fails_once");
+            assert!(full.0.is_none());
+            full.event("subsequent_events_are_noops");
+        }
+
+        let dir = std::env::temp_dir().join(format!("leansail-trace-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut raw = dir.as_os_str().to_os_string();
+        raw.push("/");
+        let mut prefix_bytes = b"trace-".to_vec();
+        prefix_bytes.push(0xff);
+        raw.push(std::ffi::OsString::from_vec(prefix_bytes));
+        let mut trace = Trace::from_path(Some(raw));
+        assert!(trace.0.is_some());
+        trace.event("non_utf8_ok");
+        drop(trace);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

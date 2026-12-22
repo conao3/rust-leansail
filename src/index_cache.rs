@@ -112,14 +112,11 @@ pub fn run(commit: bool) -> io::Result<i32> {
     let key = hex(&Sha256::digest(serde_json::to_vec(&json!([
         identity, entries
     ]))?));
-    let root = if let Some(root) = std::env::var_os("LEANSAIL_INDEX_CACHE_DIR") {
-        PathBuf::from(root)
-    } else if let Some(root) = std::env::var_os("XDG_CACHE_HOME") {
-        PathBuf::from(root).join("leansail/index")
-    } else {
-        PathBuf::from(std::env::var_os("HOME").ok_or_else(|| io::Error::other("HOME is required"))?)
-            .join(".cache/leansail/index")
-    };
+    let root = resolve_cache_root(
+        std::env::var_os("LEANSAIL_INDEX_CACHE_DIR"),
+        std::env::var_os("XDG_CACHE_HOME"),
+        std::env::var_os("HOME"),
+    )?;
     let directory = root.join(&key);
     fs::create_dir_all(&directory)?;
     let payload = directory.join("snapshot.bin");
@@ -176,4 +173,60 @@ pub fn run(commit: bool) -> io::Result<i32> {
         json!({"path":payload, "key":key, "valid":valid, "files":files.len()})
     );
     Ok(0)
+}
+
+fn non_empty_path(value: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    value.filter(|entry| !entry.is_empty()).map(PathBuf::from)
+}
+
+fn resolve_cache_root(
+    explicit: Option<std::ffi::OsString>,
+    xdg_cache_home: Option<std::ffi::OsString>,
+    home: Option<std::ffi::OsString>,
+) -> io::Result<PathBuf> {
+    if let Some(root) = non_empty_path(explicit) {
+        return Ok(root);
+    }
+    if let Some(xdg) = non_empty_path(xdg_cache_home).filter(|path| path.is_absolute()) {
+        return Ok(xdg.join("leansail/index"));
+    }
+    let home = non_empty_path(home).ok_or_else(|| io::Error::other("HOME is required"))?;
+    Ok(home.join(".cache/leansail/index"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cache_root_follows_xdg_base_directory_rules() {
+        assert_eq!(
+            resolve_cache_root(
+                Some("/custom/cache".into()),
+                Some("/xdg".into()),
+                Some("/home/user".into()),
+            )
+            .unwrap(),
+            PathBuf::from("/custom/cache")
+        );
+        assert_eq!(
+            resolve_cache_root(
+                Some("".into()),
+                Some("/xdg".into()),
+                Some("/home/user".into()),
+            )
+            .unwrap(),
+            PathBuf::from("/xdg/leansail/index")
+        );
+        assert_eq!(
+            resolve_cache_root(None, Some("".into()), Some("/home/user".into())).unwrap(),
+            PathBuf::from("/home/user/.cache/leansail/index")
+        );
+        assert_eq!(
+            resolve_cache_root(None, Some("relative/xdg".into()), Some("/home/user".into()),)
+                .unwrap(),
+            PathBuf::from("/home/user/.cache/leansail/index")
+        );
+        assert!(resolve_cache_root(None, Some("".into()), Some("".into())).is_err());
+    }
 }

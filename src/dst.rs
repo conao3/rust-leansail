@@ -879,7 +879,7 @@ impl SimState {
             ev.into_host_event(),
             &mut self.host_to_client,
             &mut self.sink,
-            &mut |_| Ok(()),
+            &mut |_| {},
         );
         match res {
             Ok(Flow::Continue) => {}

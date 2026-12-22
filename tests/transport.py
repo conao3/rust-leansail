@@ -36,6 +36,16 @@ def backend():
         send(sink, id=1)
         source.read()
         return
+    if case == "bad-backend-syntax":
+        sink.write(frame(b"{not-json"))
+        sink.flush()
+        source.read()
+        return
+    if case == "oversized-backend-response":
+        sink.write(b"Content-Length: 67108865\r\n\r\n")
+        sink.flush()
+        source.read()
+        return
     if case.startswith("timeout"):
         # Inherit stderr: the client's communicate() cannot finish until the
         # host and both backend processes have released the pipe.
@@ -180,13 +190,81 @@ def truncated_frame():
 
 
 def malformed_backend_response():
-    with launch("bad-backend-response") as process:
-        send(process.stdin, id=1, method="initialize")
-        reply = receive(process.stdout)
-        assert reply["id"] == 1 and reply["error"]["code"] == -32603, reply
-        assert receive(process.stdout)["method"] == "window/showMessage"
-        _, stderr = process.communicate(timeout=3)
-        assert process.returncode == 255, stderr
+    for case, expected in [
+        ("bad-backend-response", "Invalid LSP message"),
+        ("bad-backend-syntax", "Invalid JSON syntax"),
+        ("oversized-backend-response", "64 MiB"),
+    ]:
+        with launch(case) as process:
+            send(process.stdin, id=1, method="initialize")
+            reply = receive(process.stdout)
+            assert reply["id"] == 1 and reply["error"]["code"] == -32603, reply
+            assert expected in reply["error"]["message"], reply
+            notice = receive(process.stdout)
+            assert notice["method"] == "window/showMessage", notice
+            assert expected in notice["params"]["message"], notice
+            _, stderr = process.communicate(timeout=3)
+            assert process.returncode == 255, stderr
+            assert expected.encode() in stderr, stderr
+
+
+def cli_help_spawn_hint_and_trace_resilience():
+    top_help = subprocess.run(
+        ["target/debug/leansail", "--help"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Manage and run the LSP server host" in top_help.stdout, top_help.stdout
+    run_help = subprocess.run(
+        ["target/debug/leansail", "server", "run-server", "--help"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Path to the native Lean backend executable" in run_help.stdout, (
+        run_help.stdout
+    )
+
+    missing_backend = "/nonexistent/leansail-backend-probe"
+    failed = subprocess.run(
+        ["target/debug/leansail", "server", "run-server", "--backend", missing_backend],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert failed.returncode == 255, failed
+    assert missing_backend in failed.stderr, failed.stderr
+    assert "LEANSAIL_BACKEND" in failed.stderr, failed.stderr
+
+    with tempfile.TemporaryDirectory() as tmp:
+        with launch("ok", extra_env={"LEANSAIL_TRACE": ""}) as process:
+            send(process.stdin, id=1, method="initialize")
+            assert receive(process.stdout)["id"] == 1
+            send(process.stdin, method="initialized")
+            send(process.stdin, id="shutdown", method="shutdown")
+            assert receive(process.stdout)["id"] == "shutdown"
+            send(process.stdin, method="exit")
+            _, stderr = process.communicate(timeout=3)
+            assert process.returncode == 0, stderr
+        assert (
+            list(Path(tmp).glob("*.jsonl")) == []
+            and list(Path(".").glob(".*.jsonl")) == []
+        )
+
+    for bad_trace in ["/nonexistent-leansail-trace-dir/prefix", "/dev/full"]:
+        if bad_trace == "/dev/full" and not Path("/dev/full").exists():
+            continue
+        with launch("ok", extra_env={"LEANSAIL_TRACE": bad_trace}) as process:
+            send(process.stdin, id=1, method="initialize")
+            assert receive(process.stdout)["id"] == 1
+            send(process.stdin, method="initialized")
+            send(process.stdin, id="shutdown", method="shutdown")
+            assert receive(process.stdout)["id"] == "shutdown"
+            send(process.stdin, method="exit")
+            _, stderr = process.communicate(timeout=3)
+            assert process.returncode == 0, stderr
+            assert b"disabling trace" in stderr, stderr
 
 
 def forced_shutdown(case):
@@ -302,6 +380,7 @@ def main():
     late_notifications_do_not_break_shutdown()
     process_group_cleaned_on_leader_exit()
     write_queue_backpressure_disconnects()
+    cli_help_spawn_hint_and_trace_resilience()
     print("LSP framing, malformed messages, and forced shutdown passed")
 
 

@@ -1,14 +1,13 @@
 import argparse
 import json
 import os
-import shutil
 import signal
 import subprocess
 import tempfile
 import time
 from pathlib import Path
 
-from client import Client
+from client import Client, lean_binary
 from conformance import (
     DOCUMENT,
     ROOT,
@@ -280,7 +279,7 @@ def main():
     report = {}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     try:
-        with Client([shutil.which("lean"), "--server"]) as client:
+        with Client([lean_binary(), "--server"]) as client:
             try:
                 report["upstream_worker"] = upstream_worker(client)
             finally:

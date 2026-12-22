@@ -1,9 +1,8 @@
 import json
 import os
-import shutil
 from pathlib import Path
 
-from client import Client
+from client import Client, lean_binary
 from conformance import finish, initialize
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,7 +92,7 @@ def main():
     backend = ROOT / "native/.lake/build/bin/leansail-backend"
     environment = dict(os.environ)
     environment.pop("LEAN_WORKER_PATH", None)
-    upstream = check([shutil.which("lean"), "--server"], environment)
+    upstream = check([lean_binary(), "--server"], environment)
     command = [str(binary), "server", "run-server"]
     if "LEANSAIL_TEST_BINARY" not in os.environ:
         command.extend(["--backend", str(backend)])

@@ -1,9 +1,8 @@
 import json
 import os
-import shutil
 from pathlib import Path
 
-from client import Client
+from client import Client, lean_binary
 from conformance import finish, initialize
 from mathlib import ROOT
 
@@ -127,7 +126,7 @@ def main():
             "--backend",
             str(ROOT / "native/.lake/build/bin/leansail-backend"),
         ]
-    upstream = check([shutil.which("lean"), "--server"], environment)
+    upstream = check([lean_binary(), "--server"], environment)
     leansail = check(candidate, environment)
     assert upstream == leansail
     (ROOT / "target/completion.json").write_text(

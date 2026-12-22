@@ -12,7 +12,7 @@ import threading
 import time
 from pathlib import Path
 
-from client import Client
+from client import Client, lean_binary
 
 ROOT = Path(__file__).resolve().parents[1]
 REVISION = "56a005855ea17e0b0958f73ec801ae140b0a1679"
@@ -594,7 +594,7 @@ def main(session_runner=session, backend_builder=build_backend):
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     commands = {
-        "upstream": [shutil.which("lean"), "--server"],
+        "upstream": [lean_binary(), "--server"],
         "leansail": [
             str(args.host),
             "server",

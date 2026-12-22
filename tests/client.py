@@ -1,10 +1,58 @@
 import json
 import os
 import queue
+import shutil
 import signal
 import subprocess
 import threading
 import time
+
+
+def lean_binary():
+    path = shutil.which("lean")
+    if path is None:
+        raise RuntimeError(
+            "lean executable not found on PATH; run via 'nix develop --command make check'"
+        )
+    return path
+
+
+def frame_bytes(body):
+    return f"Content-Length: {len(body)}\r\n\r\n".encode() + body
+
+
+def read_exact(stream, size):
+    chunks = bytearray()
+    while len(chunks) < size:
+        chunk = stream.read(size - len(chunks))
+        if not chunk:
+            break
+        chunks.extend(chunk)
+    return bytes(chunks)
+
+
+def read_frame(stream, *, eof_ok=False):
+    headers = {}
+    while (line := stream.readline()) not in (b"\r\n", b"\n"):
+        if not line:
+            if not headers and eof_ok:
+                return None
+            raise EOFError("サーバーの標準出力が終了しました")
+        key, value = line.decode().split(":", 1)
+        headers[key.lower()] = value.strip()
+    size = int(headers["content-length"])
+    body = read_exact(stream, size)
+    if len(body) != size:
+        raise EOFError("LSP frame が途中で終了しました")
+    return json.loads(body)
+
+
+def write_frame(stream, message):
+    payload = dict(jsonrpc="2.0", **message)
+    data = json.dumps(payload, ensure_ascii=False).encode()
+    stream.write(frame_bytes(data))
+    stream.flush()
+    return payload
 
 
 class Client:
@@ -32,17 +80,7 @@ class Client:
     def read(self):
         try:
             while True:
-                headers = {}
-                while (line := self.process.stdout.readline()) not in (b"\r\n", b"\n"):
-                    if not line:
-                        raise EOFError("サーバーの標準出力が終了しました")
-                    key, value = line.decode().split(":", 1)
-                    headers[key.lower()] = value.strip()
-                size = int(headers["content-length"])
-                body = self.process.stdout.read(size)
-                if len(body) != size:
-                    raise EOFError("LSP frame が途中で終了しました")
-                self.messages.put(json.loads(body))
+                self.messages.put(read_frame(self.process.stdout))
         except (EOFError, ValueError, KeyError, OSError) as error:
             self.messages.put(error)
 
@@ -51,11 +89,8 @@ class Client:
             self.errors.append(line.decode(errors="replace"))
 
     def send(self, message):
-        message = dict(jsonrpc="2.0", **message)
-        self.transcript.append({"send": message})
-        data = json.dumps(message, ensure_ascii=False).encode()
-        self.process.stdin.write(f"Content-Length: {len(data)}\r\n\r\n".encode() + data)
-        self.process.stdin.flush()
+        payload = write_frame(self.process.stdin, message)
+        self.transcript.append({"send": payload})
 
     def notify(self, method, params=None):
         self.send(

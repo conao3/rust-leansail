@@ -1,4 +1,3 @@
-import json
 import os
 import subprocess
 import threading
@@ -9,21 +8,15 @@ ROOT = Path(__file__).resolve().parent / "fixtures"
 REPO = Path(__file__).resolve().parent.parent
 
 
+from client import read_frame, write_frame
+
+
 def write_message(stream, message):
-    body = json.dumps(dict(jsonrpc="2.0", **message)).encode()
-    stream.write(f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
-    stream.flush()
+    write_frame(stream, message)
 
 
 def read_message(stream):
-    headers = {}
-    while (line := stream.readline()) != b"\r\n":
-        if not line:
-            return None
-        name, value = line.decode().split(":", 1)
-        headers[name.lower()] = value.strip()
-    body = stream.read(int(headers["content-length"]))
-    return json.loads(body)
+    return read_frame(stream, eof_ok=True)
 
 
 def main():

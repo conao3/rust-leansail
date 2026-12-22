@@ -10,21 +10,13 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-
-def frame(body):
-    return f"Content-Length: {len(body)}\r\n\r\n".encode() + body
+from client import frame_bytes as frame
+from client import read_frame as receive
+from client import write_frame
 
 
 def send(stream, **message):
-    stream.write(frame(json.dumps(dict(jsonrpc="2.0", **message)).encode()))
-    stream.flush()
-
-
-def receive(stream):
-    header = stream.readline()
-    assert header.startswith(b"Content-Length: "), header
-    assert stream.readline() == b"\r\n"
-    return json.loads(stream.read(int(header.split(b":")[1])))
+    write_frame(stream, message)
 
 
 def backend():

@@ -1,12 +1,11 @@
 import json
 import os
-import shutil
 import subprocess
 import tempfile
 import time
 from pathlib import Path
 
-from client import Client
+from client import Client, lean_binary
 from conformance import finish, initialize
 from mathlib import ROOT
 
@@ -141,7 +140,7 @@ def main():
                     "deleted": deleted,
                 }
 
-        upstream = check([shutil.which("lean"), "--server"])
+        upstream = check([lean_binary(), "--server"])
         module.write_text(text)
         build()
         leansail = check(candidate, save=True)

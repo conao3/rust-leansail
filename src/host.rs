@@ -709,11 +709,17 @@ pub fn run(path: &Path, shutdown_timeout: Duration) -> io::Result<i32> {
     let mut sink = ChannelSink::new(Arc::clone(&write_queue));
     let client_events = events.clone();
     let writer_events = events.clone();
-    thread::spawn(move || writer(backend_stdin, write_queue, writer_events));
-    thread::spawn(move || pump(BufReader::new(io::stdin()), client_events, true));
+    thread::spawn(move || {
+        writer(
+            io::BufWriter::new(backend_stdin),
+            write_queue,
+            writer_events,
+        )
+    });
+    thread::spawn(move || pump(io::stdin().lock(), client_events, true));
     thread::spawn(move || pump(BufReader::new(output), events, false));
     let mut session = Session::new();
-    let mut stdout = io::stdout().lock();
+    let mut stdout = io::BufWriter::new(io::stdout().lock());
     loop {
         let wait = if let Some(closed) = sink.closed {
             let remaining = shutdown_timeout.saturating_sub(closed.elapsed());

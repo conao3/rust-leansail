@@ -74,16 +74,37 @@ pub enum ServerAction {
     Restart(Value),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum RequestKey {
+    Int(i128),
+    Str(String),
+}
+
+impl RequestKey {
+    fn from_value(id: &Value) -> Option<Self> {
+        if let Some(n) = id.as_i64() {
+            Some(Self::Int(i128::from(n)))
+        } else if let Some(n) = id.as_u64() {
+            Some(Self::Int(i128::from(n)))
+        } else {
+            id.as_str().map(|s| Self::Str(s.to_owned()))
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct Recovery {
     versions: HashMap<String, (Value, u64)>,
     crashed: HashSet<String>,
     revision: u64,
-    pending: Vec<Pending>,
+    next_seq: u64,
+    pending: HashMap<RequestKey, Pending>,
+    doc_pending: HashMap<(String, u64), usize>,
 }
 
 #[derive(Clone)]
 struct Pending {
+    seq: u64,
     id: Value,
     document: Option<(String, u64)>,
     cancellable: bool,
@@ -111,16 +132,26 @@ fn synthetic_restart(uri: &str, version: &Value) -> Value {
 }
 
 impl Recovery {
+    fn remove_doc_pending(&mut self, document: &Option<(String, u64)>) {
+        if let Some(doc_key) = document
+            && let Some(count) = self.doc_pending.get_mut(doc_key)
+        {
+            *count -= 1;
+            if *count == 0 {
+                self.doc_pending.remove(doc_key);
+            }
+        }
+    }
+
     pub fn server(&mut self, message: &Value) -> ServerAction {
         if message.get("method").is_none() {
-            let Some(index) = self
-                .pending
-                .iter()
-                .position(|p| Some(&p.id) == message.get("id"))
-            else {
+            let Some(key) = message.get("id").and_then(RequestKey::from_value) else {
                 return ServerAction::None;
             };
-            let pending = self.pending.remove(index);
+            let Some(pending) = self.pending.remove(&key) else {
+                return ServerAction::None;
+            };
+            self.remove_doc_pending(&pending.document);
             let same_version = pending.document.as_ref().is_none_or(|(uri, revision)| {
                 self.versions
                     .get(uri)
@@ -147,12 +178,11 @@ impl Recovery {
                 Some(version) == message["params"]["textDocument"].get("version")
             });
             let has_pending = current.is_some_and(|(_, current_rev)| {
-                self.pending.iter().any(|pending| {
-                    pending
-                        .document
-                        .as_ref()
-                        .is_some_and(|(doc_uri, rev)| doc_uri == uri && rev == current_rev)
-                })
+                self.doc_pending
+                    .get(&(uri.to_owned(), *current_rev))
+                    .copied()
+                    .unwrap_or(0)
+                    > 0
             });
             match model::fatal_decision(matches_version, has_pending) {
                 model::FatalDecision::Ignore => {}
@@ -169,16 +199,25 @@ impl Recovery {
     }
 
     pub fn has_pending(&self, id: &Value) -> bool {
-        self.pending.iter().any(|pending| &pending.id == id)
+        RequestKey::from_value(id).is_some_and(|key| self.pending.contains_key(&key))
     }
 
-    pub fn fail_pending(&mut self) -> impl Iterator<Item = Value> + '_ {
-        self.pending.drain(..).map(|pending| pending.id)
+    pub fn fail_pending(&mut self) -> std::vec::IntoIter<Value> {
+        let mut items: Vec<Pending> = self.pending.drain().map(|(_, p)| p).collect();
+        self.doc_pending.clear();
+        items.sort_by_key(|p| p.seq);
+        items
+            .into_iter()
+            .map(|p| p.id)
+            .collect::<Vec<_>>()
+            .into_iter()
     }
 
     #[cfg(test)]
     pub(crate) fn pending_ids(&self) -> Vec<Value> {
-        self.pending.iter().map(|p| p.id.clone()).collect()
+        let mut items: Vec<&Pending> = self.pending.values().collect();
+        items.sort_by_key(|p| p.seq);
+        items.into_iter().map(|p| p.id.clone()).collect()
     }
 
     #[cfg(test)]
@@ -189,8 +228,10 @@ impl Recovery {
     pub fn observe_cancellation(&mut self, message: &Value) {
         if message["method"] == "$/cancelRequest"
             && message.get("id").is_none()
-            && let Some(id) = message.pointer("/params/id")
-            && let Some(pending) = self.pending.iter_mut().find(|pending| &pending.id == id)
+            && let Some(key) = message
+                .pointer("/params/id")
+                .and_then(RequestKey::from_value)
+            && let Some(pending) = self.pending.get_mut(&key)
             && pending.cancellable
         {
             pending.cancelled = true;
@@ -200,7 +241,9 @@ impl Recovery {
     pub fn client(&mut self, message: &Value) -> Option<Value> {
         let method = message["method"].as_str()?;
         let params = &message["params"];
-        if let Some(id) = message.get("id") {
+        if let Some(id) = message.get("id")
+            && let Some(key) = RequestKey::from_value(id)
+        {
             // Lifecycle replies must reflect what the backend actually did.
             let cancellable = !matches!(method, "initialize" | "shutdown");
             let document = if cancellable {
@@ -212,12 +255,23 @@ impl Recovery {
             } else {
                 None
             };
-            self.pending.push(Pending {
-                id: id.clone(),
-                document,
-                cancellable,
-                cancelled: false,
-            });
+            if let Some(doc_key) = &document {
+                *self.doc_pending.entry(doc_key.clone()).or_insert(0) += 1;
+            }
+            self.next_seq += 1;
+            let replaced = self.pending.insert(
+                key,
+                Pending {
+                    seq: self.next_seq,
+                    id: id.clone(),
+                    document,
+                    cancellable,
+                    cancelled: false,
+                },
+            );
+            if let Some(old) = replaced {
+                self.remove_doc_pending(&old.document);
+            }
         }
         let uri = document_uri(message)?;
         match method {
@@ -340,7 +394,6 @@ mod tests {
             ServerAction::None
         );
         assert!(recovery.client(&request).is_none());
-        // Complete the in-flight request before the idle crash check.
         assert_eq!(
             recovery.server(&json!({"id":1,"result":"ok"})),
             ServerAction::None
@@ -426,5 +479,36 @@ mod tests {
             }))
             .expect("valid hover must still restart from version 1");
         assert_eq!(restart["params"]["textDocument"]["version"], 1);
+    }
+
+    #[test]
+    fn request_keys_distinguish_int_bounds_and_fail_pending_preserves_fifo() {
+        let mut recovery = Recovery::default();
+        open(&mut recovery, "file:///a.lean");
+        let ids = [json!(7), json!("7"), json!(i64::MIN), json!(u64::MAX)];
+        for id in &ids {
+            recovery.client(&json!({
+                "method": "textDocument/hover",
+                "id": id,
+                "params": {"textDocument": {"uri": "file:///a.lean"}}
+            }));
+        }
+        for id in &ids {
+            assert!(recovery.has_pending(id));
+        }
+        assert_eq!(
+            recovery.server(&json!({"id": "7", "result": "string-id"})),
+            ServerAction::None
+        );
+        assert!(!recovery.has_pending(&json!("7")));
+        assert!(recovery.has_pending(&json!(7)));
+        assert!(recovery.has_pending(&json!(i64::MIN)));
+        assert!(recovery.has_pending(&json!(u64::MAX)));
+
+        let failed: Vec<Value> = recovery.fail_pending().collect();
+        assert_eq!(failed, vec![json!(7), json!(i64::MIN), json!(u64::MAX)]);
+        for id in &ids {
+            assert!(!recovery.has_pending(id));
+        }
     }
 }

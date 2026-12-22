@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from client import Client
+from client import Client, lean_binary
 
 ROOT = Path(__file__).resolve().parent.parent
 OPERATIONS = [
@@ -123,7 +123,7 @@ def session(editor, server, output):
     fixture.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(ROOT / "tests/fixtures/Editor.lean", fixture)
     command = (
-        [shutil.which("lean"), "--server"]
+        [lean_binary(), "--server"]
         if server == "upstream"
         else [str(ROOT / "tests/command"), "--server"]
     )

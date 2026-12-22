@@ -2,12 +2,11 @@ import argparse
 import json
 import os
 import re
-import shutil
 import subprocess
 import time
 from pathlib import Path
 
-from client import Client
+from client import Client, lean_binary
 
 ROOT = Path(__file__).resolve().parent.parent
 URI = (ROOT / "Protocol.lean").as_uri()
@@ -514,7 +513,7 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "target/conformance.json")
     parser.add_argument("--upstream-only", action="store_true")
     args = parser.parse_args()
-    baseline = [shutil.which("lean"), "--server"]
+    baseline = [lean_binary(), "--server"]
     candidate = [str(ROOT / "tests/command"), "--server"]
     report = {
         "lean_version": subprocess.check_output(

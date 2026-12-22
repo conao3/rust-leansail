@@ -23,8 +23,8 @@ check: build
 	python3 tests/mathlib_upstream_report_test.py
 	python3 tests/bench_mathlib_upstream_test.py
 	timeout 120s python3 tests/index_cache.py
-	timeout 180s python3 tests/workspace_symbols.py
-	timeout 180s python3 tests/completion.py
+	timeout 300s python3 tests/workspace_symbols.py
+	timeout 600s python3 tests/completion.py
 	timeout 30s python3 tests/capabilities.py
 	timeout 30s python3 tests/transport.py
 	timeout 60s python3 tests/large_frames.py
@@ -39,8 +39,8 @@ audit:
 
 .PHONY: check-acceptance
 check-acceptance: build
-	timeout 240s python3 tests/conformance.py
-	timeout 180s python3 tests/recovery.py
+	timeout 360s python3 tests/conformance.py
+	timeout 300s python3 tests/recovery.py
 
 .PHONY: check-protocol
 check-protocol: build

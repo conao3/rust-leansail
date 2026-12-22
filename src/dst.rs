@@ -261,6 +261,7 @@ struct SimConfig {
     max_watchdog_crashes: usize,
     allow_watchdog_early_exit: bool,
     emit_initial_progress: bool,
+    manual_server_req_reply: bool,
 }
 
 impl Default for SimConfig {
@@ -276,6 +277,7 @@ impl Default for SimConfig {
             max_watchdog_crashes: 0,
             allow_watchdog_early_exit: false,
             emit_initial_progress: false,
+            manual_server_req_reply: false,
         }
     }
 }
@@ -457,7 +459,7 @@ impl SimState {
         if self.watchdog.alive && (!self.backend_stdin.is_empty() || self.backend_stdin_eof) {
             out.push(ActorId::Watchdog);
         }
-        if !self.in_setup
+        if (!self.in_setup || self.cfg.manual_server_req_reply)
             && self.watchdog.alive
             && self.watchdog.initialized
             && !self.watchdog.shut_down
@@ -621,10 +623,14 @@ impl SimState {
                     self.host_forwarded_unsupported_server_req =
                         Some(format!("unsupported server request {method} forwarded"));
                 }
-                let reply = json!({"jsonrpc": "2.0", "id": id, "result": null});
-                self.client_to_host.extend_from_slice(&frame_bytes(&reply));
-                accesses.push(Access::write(Resource::ClientToHost));
-                desc = format!("Editor <- Host: server req {method}(id={id}), replied null");
+                if self.cfg.manual_server_req_reply {
+                    desc = format!("Editor <- Host: server req {method}(id={id}), deferred reply");
+                } else {
+                    let reply = json!({"jsonrpc": "2.0", "id": id, "result": null});
+                    self.client_to_host.extend_from_slice(&frame_bytes(&reply));
+                    accesses.push(Access::write(Resource::ClientToHost));
+                    desc = format!("Editor <- Host: server req {method}(id={id}), replied null");
+                }
             } else {
                 if method == "$/lean/fileProgress"
                     && msg["params"]["processing"]
@@ -2228,10 +2234,11 @@ fn spec_s7b_exit_vs_watchdog_early_exit(max_preemptions: Option<usize>) -> Spec 
                 ClientAction::Send(msg_init(1, false, false)),
                 ClientAction::WaitResponse(json!(1)),
                 ClientAction::Send(msg_initialized()),
+                ClientAction::WaitServerRequest("$/lean/extension"),
                 ClientAction::Send(msg_shutdown(2)),
                 ClientAction::WaitResponse(json!(2)),
             ],
-            // Client sends a late response to a server notification/request right before exit
+            // Client sends a late response to a forwarded server request right before exit
             // while Watchdog exits cleanly after shutdown, so Writer can observe BrokenPipe
             // before HostLoop processes Client(exit).
             script: vec![
@@ -2239,7 +2246,9 @@ fn spec_s7b_exit_vs_watchdog_early_exit(max_preemptions: Option<usize>) -> Spec 
                 ClientAction::Send(msg_exit()),
                 ClientAction::CloseStdin,
             ],
+            server_reqs: vec![json!({"jsonrpc": "2.0", "id": 0, "method": "$/lean/extension"})],
             allow_watchdog_early_exit: true,
+            manual_server_req_reply: true,
             ..Default::default()
         },
         always: Box::new(standard_always),

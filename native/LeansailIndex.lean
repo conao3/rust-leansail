@@ -102,12 +102,30 @@ partial def symbolMainLoop (clientTask : ServerTask ServerEvent) : ServerM Unit 
     | Message.request id "shutdown" _ =>
       shutdown
       writeMessage { id, result := Json.null : Response Json }
-    | Message.request id method (some params) =>
+    | Message.request id method params? =>
+      let params := params?.map toJson |>.getD Json.null
       if method == "workspace/symbol" then
-        handleReferenceRequest WorkspaceSymbolParams (Array SymbolInformation) id (toJson params)
-          (fun p => do Leansail.searchWorkspaceSymbols (← read).references p.query)
+        match (fromJson? params : Except String WorkspaceSymbolParams) with
+        | .error err =>
+          writeMessage {
+            id
+            code := ErrorCode.invalidParams
+            message := s!"Cannot parse request params: {params.compress}\n{err}"
+            : ResponseError Unit
+          }
+        | .ok _ =>
+          handleReferenceRequest WorkspaceSymbolParams (Array SymbolInformation) id params
+            (fun p => do Leansail.searchWorkspaceSymbols (← read).references p.query)
       else
-        handleRequest id method (toJson params)
+        try
+          handleRequest id method params
+        catch err =>
+          writeMessage {
+            id
+            code := ErrorCode.invalidParams
+            message := err.toString
+            : ResponseError Unit
+          }
       symbolMainLoop (← runClientTask)
     | Message.response id result =>
       handleResponse id result
@@ -115,10 +133,13 @@ partial def symbolMainLoop (clientTask : ServerTask ServerEvent) : ServerM Unit 
     | Message.responseError id code message data? =>
       handleResponseError id code message data?
       symbolMainLoop (← runClientTask)
-    | Message.notification method (some params) =>
-      handleNotification method (toJson params)
+    | Message.notification method params? =>
+      let params := params?.map toJson |>.getD Json.null
+      try
+        handleNotification method params
+      catch err =>
+        IO.eprintln s!"Watchdog: ignoring invalid notification {method}: {err}"
       symbolMainLoop (← runClientTask)
-    | _ => throwServerError "Got invalid JSON-RPC message"
   | ServerEvent.clientError e => throw e
   | ServerEvent.workerEvent fw ev =>
     let doc := fw.doc

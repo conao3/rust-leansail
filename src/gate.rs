@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use serde_json::{Value, json};
 
 use crate::capabilities::Capabilities;
@@ -9,12 +11,29 @@ pub enum Action {
     Reply(Value),
 }
 
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum ServerRequestKey {
+    Int(i128),
+    Str(String),
+}
+
+fn server_request_key(id: &Value) -> Option<ServerRequestKey> {
+    if let Some(n) = id.as_i64() {
+        Some(ServerRequestKey::Int(i128::from(n)))
+    } else if let Some(n) = id.as_u64() {
+        Some(ServerRequestKey::Int(i128::from(n)))
+    } else {
+        id.as_str().map(|s| ServerRequestKey::Str(s.to_owned()))
+    }
+}
+
 #[derive(Clone)]
 pub struct Gate {
     phase: Phase,
     initialize: Option<Value>,
     shutdown: Option<Value>,
     capabilities: Capabilities,
+    server_requests: HashSet<ServerRequestKey>,
 }
 
 impl Gate {
@@ -24,6 +43,7 @@ impl Gate {
             initialize: None,
             shutdown: None,
             capabilities: Capabilities::new(Value::Null),
+            server_requests: HashSet::new(),
         }
     }
 
@@ -38,7 +58,20 @@ impl Gate {
 
     pub fn client(&mut self, message: &Value) -> Action {
         let Some(method) = message.get("method").and_then(Value::as_str) else {
-            return Action::Forward;
+            if !matches!(
+                self.phase,
+                Phase::Running | Phase::Stopping | Phase::Stopped
+            ) {
+                return Action::Drop;
+            }
+            let Some(key) = message.get("id").and_then(server_request_key) else {
+                return Action::Drop;
+            };
+            return if self.server_requests.remove(&key) {
+                Action::Forward
+            } else {
+                Action::Drop
+            };
         };
         if let Some(id) = message.get("id") {
             let event = match method {
@@ -83,7 +116,13 @@ impl Gate {
 
     pub fn server(&mut self, message: &Value) -> Action {
         if message.get("method").is_some() {
-            return self.capabilities.server(message);
+            let action = self.capabilities.server(message);
+            if matches!(action, Action::Forward)
+                && let Some(key) = message.get("id").and_then(server_request_key)
+            {
+                self.server_requests.insert(key);
+            }
+            return action;
         }
         let Some(id) = message.get("id") else {
             return Action::Forward;
@@ -153,6 +192,86 @@ mod tests {
         assert!(matches!(
             gate.client(&json!({"method":"exit"})),
             Action::Forward
+        ));
+    }
+
+    #[test]
+    fn client_responses_require_active_phase_and_forwarded_server_request() {
+        let mut gate = Gate::new();
+        // Fresh phase drops unsolicited responses.
+        assert!(matches!(
+            gate.client(&json!({"id": 0, "result": null})),
+            Action::Drop
+        ));
+        assert!(matches!(
+            gate.client(&json!({"id": 1, "method": "initialize"})),
+            Action::Forward
+        ));
+        // Initializing phase drops unsolicited responses.
+        assert!(matches!(
+            gate.client(&json!({"id": 0, "result": null})),
+            Action::Drop
+        ));
+        gate.server(&json!({"id": 1, "result": {"capabilities": {}}}));
+        // Ready phase drops unsolicited responses before initialized.
+        assert!(matches!(
+            gate.client(&json!({"id": 0, "result": null})),
+            Action::Drop
+        ));
+        assert!(matches!(
+            gate.client(&json!({"method": "initialized"})),
+            Action::Forward
+        ));
+        // Running phase drops unknown or locally-handled server request IDs.
+        assert!(matches!(
+            gate.client(&json!({"id": 99, "result": null})),
+            Action::Drop
+        ));
+        assert!(matches!(
+            gate.server(&json!({"id": 7, "method": "workspace/semanticTokens/refresh"})),
+            Action::Reply(_)
+        ));
+        assert!(matches!(
+            gate.client(&json!({"id": 7, "result": null})),
+            Action::Drop
+        ));
+        // Forwarded server requests allow exactly one matching response, including in Stopped.
+        assert!(matches!(
+            gate.server(&json!({"id": 7, "method": "$/lean/extension"})),
+            Action::Forward
+        ));
+        assert!(matches!(
+            gate.server(&json!({"id": "late", "method": "$/lean/extension"})),
+            Action::Forward
+        ));
+        assert!(matches!(
+            gate.client(&json!({"id": "7", "result": null})),
+            Action::Drop
+        ));
+        assert!(matches!(
+            gate.client(&json!({"id": 7, "result": null})),
+            Action::Forward
+        ));
+        assert!(matches!(
+            gate.client(&json!({"id": 7, "result": null})),
+            Action::Drop
+        ));
+        assert!(matches!(
+            gate.client(&json!({"id": 2, "method": "shutdown"})),
+            Action::Forward
+        ));
+        gate.server(&json!({"id": 2, "result": null}));
+        assert!(matches!(
+            gate.client(&json!({"id": "late", "result": null})),
+            Action::Forward
+        ));
+        assert!(matches!(
+            gate.client(&json!({"method": "exit"})),
+            Action::Forward
+        ));
+        assert!(matches!(
+            gate.client(&json!({"id": "late", "result": null})),
+            Action::Drop
         ));
     }
 }

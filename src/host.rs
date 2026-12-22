@@ -217,16 +217,16 @@ fn request_id(value: &Value) -> bool {
     value.is_string() || value.is_i64() || value.is_u64()
 }
 
-fn parse_message(body: &[u8]) -> Result<Value, (i32, &'static str)> {
+fn parse_message(body: &[u8]) -> Result<Value, (Value, i32, &'static str)> {
     let message: Value =
-        serde_json::from_slice(body).map_err(|_| (-32700, "Invalid JSON syntax"))?;
+        serde_json::from_slice(body).map_err(|_| (Value::Null, -32700, "Invalid JSON syntax"))?;
     // LSP uses individual JSON-RPC messages, not batches. Validate the envelope
     // before looking up IDs, but leave method parameters and results to Lean.
     let has_result = message.get("result").is_some();
     let has_error = message.get("error").is_some();
-    let id = message.get("id");
+    let id = message.as_object().and_then(|obj| obj.get("id"));
     let valid = message["jsonrpc"] == "2.0"
-        && match message.get("method") {
+        && match message.as_object().and_then(|obj| obj.get("method")) {
             Some(method) => {
                 method.is_string() && !has_result && !has_error && id.is_none_or(request_id)
             }
@@ -237,7 +237,11 @@ fn parse_message(body: &[u8]) -> Result<Value, (i32, &'static str)> {
             }
         };
     if !valid {
-        return Err((-32600, "Invalid LSP message"));
+        let extracted_id = id
+            .filter(|value| request_id(value))
+            .cloned()
+            .unwrap_or(Value::Null);
+        return Err((extracted_id, -32600, "Invalid LSP message"));
     }
     Ok(message)
 }
@@ -292,10 +296,16 @@ impl Session {
     fn invalid_request(
         &mut self,
         stdout: &mut impl io::Write,
+        id: Value,
         code: i32,
         message: &str,
     ) -> io::Result<Flow> {
-        let reply = json!({"jsonrpc":"2.0","id":null,"error":{"code":code,"message":message}});
+        let reply_id = if !id.is_null() && self.recovery.has_pending(&id) {
+            Value::Null
+        } else {
+            id
+        };
+        let reply = json!({"jsonrpc":"2.0","id":reply_id,"error":{"code":code,"message":message}});
         self.write_client(stdout, &serde_json::to_vec(&reply)?)?;
         Ok(Flow::Continue)
     }
@@ -346,14 +356,21 @@ impl Session {
             Event::Client(body) => {
                 let message = match parse_message(&body) {
                     Ok(message) => message,
-                    Err((code, message)) => return self.invalid_request(stdout, code, message),
+                    Err((id, code, message)) => {
+                        return self.invalid_request(stdout, id, code, message);
+                    }
                 };
                 if message.get("method").is_some()
                     && message
                         .get("id")
                         .is_some_and(|id| self.recovery.has_pending(id))
                 {
-                    return self.invalid_request(stdout, -32600, "Request ID is already in use");
+                    return self.invalid_request(
+                        stdout,
+                        Value::Null,
+                        -32600,
+                        "Request ID is already in use",
+                    );
                 }
                 // The gate still owns forwarding. A cancellation can suppress a
                 // pending ordinary reply even when the gate is already stopping.
@@ -836,12 +853,21 @@ mod tests {
         }
         assert!(session.pending_ids().is_empty());
         assert!(output.sink.frames.is_empty());
-        assert_eq!(output.replies().len(), 8);
-        assert!(
-            output
-                .replies()
-                .iter()
-                .all(|reply| reply["error"]["code"] == -32600)
+        let replies = output.replies();
+        assert_eq!(replies.len(), 8);
+        assert!(replies.iter().all(|reply| reply["error"]["code"] == -32600));
+        assert_eq!(
+            replies.iter().map(|reply| &reply["id"]).collect::<Vec<_>>(),
+            [
+                &Value::Null,
+                &Value::Null,
+                &json!(1),
+                &Value::Null,
+                &Value::Null,
+                &json!(1),
+                &json!(1),
+                &json!(1),
+            ]
         );
         output.send(
             &mut session,
@@ -849,6 +875,9 @@ mod tests {
             true,
         );
         assert_eq!(session.pending_ids(), [json!(1)]);
+        // A malformed envelope whose ID collides with an in-flight request falls back to null.
+        output.send(&mut session, json!({"jsonrpc":"2.0","id":1}), true);
+        assert_eq!(output.replies()[8]["id"], Value::Null);
     }
 
     struct BrokenPipeWriter;

@@ -152,9 +152,19 @@ def malformed_json_recovery():
         for code in [-32700, -32600]:
             reply = receive(process.stdout)
             assert reply["id"] is None and reply["error"]["code"] == code, reply
+        process.stdin.write(frame(b'{"id":99,"method":"initialize"}'))
+        process.stdin.flush()
+        bad_with_id = receive(process.stdout)
+        assert bad_with_id["id"] == 99 and bad_with_id["error"]["code"] == -32600, (
+            bad_with_id
+        )
+        # Unsolicited client responses before Running must be dropped before the backend.
+        send(process.stdin, id=500, result=None)
         send(process.stdin, id=1, method="initialize")
         assert receive(process.stdout)["id"] == 1
+        send(process.stdin, id=501, result=None)
         send(process.stdin, method="initialized")
+        send(process.stdin, id=502, result=None)
         send(process.stdin, id="shutdown", method="shutdown")
         assert receive(process.stdout)["id"] == "shutdown"
         send(process.stdin, method="exit")

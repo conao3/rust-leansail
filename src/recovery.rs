@@ -221,18 +221,19 @@ impl Recovery {
         }
         let uri = document_uri(message)?;
         match method {
-            "textDocument/didOpen" | "textDocument/didChange"
-                if method == "textDocument/didOpen"
+            "textDocument/didOpen" | "textDocument/didChange" => {
+                let version = &params["textDocument"]["version"];
+                let valid_version = version.is_i64() || version.is_u64();
+                let has_changes = method == "textDocument/didOpen"
                     || params["contentChanges"]
                         .as_array()
-                        .is_some_and(|changes| !changes.is_empty()) =>
-            {
-                self.revision += 1;
-                self.versions.insert(
-                    uri.to_owned(),
-                    (params["textDocument"]["version"].clone(), self.revision),
-                );
-                self.crashed.remove(uri);
+                        .is_some_and(|changes| !changes.is_empty());
+                if valid_version && has_changes {
+                    self.revision += 1;
+                    self.versions
+                        .insert(uri.to_owned(), (version.clone(), self.revision));
+                    self.crashed.remove(uri);
+                }
                 None
             }
             "textDocument/didClose" => {
@@ -375,5 +376,55 @@ mod tests {
         assert_eq!(restart["params"]["textDocument"]["version"], 1);
         assert_eq!(restart["params"]["contentChanges"][0]["text"], "");
         assert!(!recovery.is_crashed("file:///a.lean"));
+    }
+
+    #[test]
+    fn non_integer_versions_do_not_corrupt_document_or_crash_state() {
+        let mut recovery = Recovery::default();
+        open(&mut recovery, "file:///a.lean");
+        assert_eq!(
+            recovery.server(&json!({
+                "method": "$/lean/fileProgress",
+                "params": {
+                    "textDocument": {"uri": "file:///a.lean", "version": 1},
+                    "processing": [{"kind": 2}]
+                }
+            })),
+            ServerAction::None
+        );
+        assert!(recovery.is_crashed("file:///a.lean"));
+
+        for bad_version in [json!(null), json!("2"), json!(1.5), json!({})] {
+            assert!(
+                recovery
+                    .client(&json!({
+                        "method": "textDocument/didChange",
+                        "params": {
+                            "textDocument": {"uri": "file:///a.lean", "version": bad_version},
+                            "contentChanges": [{"text": "def a := 2"}]
+                        }
+                    }))
+                    .is_none()
+            );
+            assert!(
+                recovery
+                    .client(&json!({
+                        "method": "textDocument/didOpen",
+                        "params": {
+                            "textDocument": {"uri": "file:///a.lean", "version": bad_version, "text": "def a := 2"}
+                        }
+                    }))
+                    .is_none()
+            );
+        }
+        assert!(recovery.is_crashed("file:///a.lean"));
+        let restart = recovery
+            .client(&json!({
+                "method": "textDocument/hover",
+                "id": 9,
+                "params": {"textDocument": {"uri": "file:///a.lean"}}
+            }))
+            .expect("valid hover must still restart from version 1");
+        assert_eq!(restart["params"]["textDocument"]["version"], 1);
     }
 }

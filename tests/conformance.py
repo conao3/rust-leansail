@@ -457,6 +457,58 @@ def cancellation(client, candidate):
     return {"cancel_code": -32800, "stale_response": response, "current": current}
 
 
+def protocol_boundary_defenses(command, env):
+    with Client(command, env=env) as client:
+        # Unsolicited responses in Fresh, Initializing, and Ready must not crash Watchdog.
+        client.send({"id": 9001, "result": None})
+        init_id = client.start(
+            "initialize",
+            {
+                "processId": os.getpid(),
+                "rootUri": ROOT.as_uri(),
+                "capabilities": CAPABILITIES,
+            },
+        )
+        client.send({"id": 9002, "result": None})
+        init_resp = client.response(init_id)
+        assert "error" not in init_resp, init_resp
+        client.send({"id": 9003, "result": None})
+        client.notify("initialized", {})
+        # Unknown response IDs in Running must also be ignored cleanly.
+        client.send({"id": 9004, "result": None})
+
+        # Omitted-params notification and requests must not crash Watchdog.
+        client.send({"method": "$/leansailUnknownNotification"})
+        unknown_req = client.start("leansail/unknownMethod")
+        unknown_resp = client.response(unknown_req)
+        assert unknown_resp["error"]["code"] == -32601, unknown_resp
+
+        bad_hover = client.start("textDocument/hover")
+        bad_hover_resp = client.response(bad_hover)
+        assert bad_hover_resp["error"]["code"] == -32602, bad_hover_resp
+
+        bad_symbol = client.start("workspace/symbol")
+        bad_symbol_resp = client.response(bad_symbol)
+        assert bad_symbol_resp["error"]["code"] == -32602, bad_symbol_resp
+
+        # Open a real document, ignore a malformed non-integer didChange version, and verify hover.
+        opened(client)
+        wait_document(client)
+        client.send(
+            {
+                "method": "textDocument/didChange",
+                "params": {
+                    "textDocument": {"uri": URI, "version": "not-an-int"},
+                    "contentChanges": [{"text": "def broken := 0"}],
+                },
+            }
+        )
+        hover_result = client.request("textDocument/hover", POSITION)
+        assert hover_result is not None
+        client.notify("textDocument/didClose", DOCUMENT)
+        finish(client)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, default=ROOT / "target/conformance.json")
@@ -534,6 +586,7 @@ def main():
             {**entry, "status": "一致", "result": candidate_results[entry["method"]]}
             for entry in inventory
         ]
+        protocol_boundary_defenses(candidate, env)
         report["matched"] = len(inventory)
         report["excluded"] = []
         report["comparison_rules"] = [

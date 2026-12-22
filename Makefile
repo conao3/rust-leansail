@@ -1,4 +1,5 @@
 export CARGO_BUILD_JOBS ?= 4
+check check-acceptance check-protocol check-editors: export LEANSAIL_INDEX_CACHE_DIR ?= $(CURDIR)/target/test-index-cache
 
 .PHONY: build
 build:
@@ -7,6 +8,8 @@ build:
 
 .PHONY: check
 check: build
+	git diff --exit-code -- lean .leanfran/rust/cache
+	test -z "$$(git ls-files --others --exclude-standard -- lean .leanfran/rust/cache)"
 	nix fmt -- --ci
 	ruff check tests
 	ruff format --check tests
@@ -18,14 +21,15 @@ check: build
 	leankeel --output text source check-source --config native/leankeel.toml --paths native/Main.lean native/LeansailIndex.lean
 	cargo test
 	python3 tests/mathlib_upstream_report_test.py
-	python3 tests/index_cache.py
-	python3 tests/workspace_symbols.py
-	python3 tests/completion.py
+	python3 tests/bench_mathlib_upstream_test.py
+	timeout 120s python3 tests/index_cache.py
+	timeout 180s python3 tests/workspace_symbols.py
+	timeout 180s python3 tests/completion.py
 	timeout 30s python3 tests/capabilities.py
 	timeout 30s python3 tests/transport.py
 	timeout 60s python3 tests/large_frames.py
-	python3 tests/baseline.py --lean "$$(pwd)/tests/command" --output target/session.json --samples 2 --declarations 30 --edits 2 --regression --lifecycle-check
-	python3 tests/semantic_tokens.py
+	timeout 180s python3 tests/baseline.py --lean "$$(pwd)/tests/command" --output target/session.json --samples 2 --declarations 30 --edits 2 --regression --lifecycle-check
+	timeout 180s python3 tests/semantic_tokens.py
 	$(MAKE) check-acceptance
 	$(MAKE) check-editors
 
@@ -35,8 +39,8 @@ audit:
 
 .PHONY: check-acceptance
 check-acceptance: build
-	python3 tests/conformance.py
-	python3 tests/recovery.py
+	timeout 240s python3 tests/conformance.py
+	timeout 180s python3 tests/recovery.py
 
 .PHONY: check-protocol
 check-protocol: build
@@ -45,7 +49,7 @@ check-protocol: build
 
 .PHONY: check-editors
 check-editors: build
-	python3 tests/editors.py
+	timeout 360s python3 tests/editors.py
 
 .PHONY: bench-mathlib
 bench-mathlib:

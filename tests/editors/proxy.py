@@ -22,17 +22,24 @@ def main():
         selector.register(sys.stdin.buffer, selectors.EVENT_READ, "send")
         selector.register(process.stdout, selectors.EVENT_READ, "receive")
         buffers = {"send": b"", "receive": b""}
+        receive_open = True
         try:
-            while selector.get_map():
-                for key, _ in selector.select(timeout=30):
+            while receive_open and selector.get_map():
+                events = selector.select(timeout=30)
+                if not events:
+                    raise TimeoutError("Timed out waiting for LSP proxy traffic")
+                for key, _ in events:
                     direction = key.data
                     data = os.read(key.fd, 65536)
                     if not data:
                         selector.unregister(key.fileobj)
                         if direction == "send":
-                            process.stdin.close()
+                            try:
+                                process.stdin.close()
+                            except BrokenPipeError:
+                                pass
                         else:
-                            selector.close()
+                            receive_open = False
                             break
                         continue
                     buffers[direction] += data
@@ -50,10 +57,12 @@ def main():
                         )
                         buffers[direction] = body[size:]
                     output = process.stdin if direction == "send" else sys.stdout.buffer
-                    output.write(data)
-                    output.flush()
-                if process.poll() is not None:
-                    break
+                    try:
+                        output.write(data)
+                        output.flush()
+                    except BrokenPipeError:
+                        if direction == "send":
+                            selector.unregister(key.fileobj)
             status = process.wait(timeout=10)
             log.write(json.dumps({"exit_code": status}) + "\n")
             return status

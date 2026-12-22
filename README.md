@@ -100,6 +100,14 @@ leansail server run-server --shutdown-timeout-ms 2000
 On timeout, the host reports the error on stderr, terminates the backend process
 group (including its workers), and exits with status 255.
 
+### Environment variables
+
+| Variable | Purpose |
+| --- | --- |
+| `LEANSAIL_BACKEND` | Default path to the `leansail-backend` executable when `--backend` is omitted. |
+| `LEANSAIL_INDEX_CACHE_DIR` | Directory for persistent project index snapshots. Defaults to `$XDG_CACHE_HOME/leansail/index` when `XDG_CACHE_HOME` is non-empty and absolute, or `$HOME/.cache/leansail/index` otherwise. |
+| `LEANSAIL_TRACE` | File path prefix for per-PID JSONL timing traces (`<prefix>.<pid>.jsonl`). Empty values are ignored, and trace write failures disable tracing without interrupting the session. |
+
 ## Editor setup
 
 leansail is verified with Emacs 31.1 / Eglot 1.24.31 and the built-in LSP client of Neovim 0.12.6. Put `leansail` on PATH and open a file in a Lean 4.35.0 project. With dependency libraries, change the commands below to `lake env leansail server run-server`.
@@ -201,7 +209,10 @@ Medians for `IntegralEqImproper.lean`. Ratios are upstream / leansail; above 1 m
 
 Hover, plainGoal and time to first diagnostics stay close to upstream. Startup to index ready comes from separate sessions that don't open documents. For all 3 documents and all completed runs, the first and repeated response bodies and the completion resolve results match upstream.
 
-The [full benchmark](docs/mathlib-benchmark.md#%E6%9C%AC%E5%AE%B6%E3%81%A8%E3%81%AE%E6%AF%94%E8%BC%83) has p95 values, references and definition, the other 2 documents, accepted and excluded runs, JSON, graphs and reproduction steps (in Japanese).
+The [full benchmark](docs/mathlib-benchmark.md#%E6%9C%AC%E5%AE%B6%E3%81%A8%E3%81%AE%E6%AF%94%E8%BC%83) has p95 values, references and definition, the other 2 documents, accepted and excluded runs, JSON, graphs and reproduction steps (in Japanese). The repository maintains two Mathlib benchmark suites with distinct roles:
+
+- [docs/mathlib-benchmark.md](docs/mathlib-benchmark.md) (`make bench-mathlib` and related `tests/mathlib*.py` drivers) records the dedicated 6-core helios reference measurements, including multi-document PSS memory, startup and index-ready timelines, and cross-server response body equivalence.
+- [results/README.md](results/README.md) (`make bench-mathlib-upstream`, `tests/bench_mathlib_upstream.py`) provides a reproducible warm-cache comparison harness for CI or shared VMs that fetches cached Mathlib build artifacts without rebuilding Mathlib from source.
 
 ## How it works
 
@@ -215,8 +226,8 @@ flowchart LR
 ```
 
 - **Rust host.** Handles LSP framing, process supervision and the client lifecycle gate.
-- **Lean rules compiled by leanfran.** `src/lifecycle.rs`, `src/capabilities.rs` and `src/recovery.rs` define the decision rules and theorems in Lean for the lifecycle, client capabilities, suppression of stale responses and worker recovery. The real forwarding path calls the Rust functions that leanfran generates from them.
-- **Native backend.** `native/Main.lean` embeds upstream `Lean.Server` and keeps its watchdog, per-document workers, request handlers, widgets and RPC. It reuses the highlight index and semantic tokens responses of analyzed documents. Module names for the index come straight from the import array, and Lean theorems check that the result equals upstream's.
+- **Lean rules compiled by leanfran.** `src/lifecycle.rs`, `src/capabilities.rs`, `src/recovery.rs` and `src/index_cache.rs` define the decision rules and theorems in Lean for the lifecycle, client capabilities, suppression of stale responses, worker recovery and persistent index cache validation. The real forwarding and cache-inspection paths call the Rust functions that leanfran generates from them.
+- **Native backend.** `native/Main.lean` embeds upstream `Lean.Server` and keeps its watchdog, per-document workers, request handlers, widgets and RPC. It reuses the highlight index, completion header matches, workspace symbol definitions and semantic tokens responses of analyzed documents, and persists the project index in a compacted region (`native/LeansailIndex.lean`). Pure equivalence modules (`native/LeansailHighlight.lean`, `native/LeansailCompletion.lean` and `native/LeansailSymbols.lean`) prove that the indexed lookups match upstream.
 
 The native Watchdog manages per-file workers. This boundary stays in place based on a comparison of foreground p95 and PSS on 3 Mathlib documents with 6 cores. [docs/architecture.md](docs/architecture.md) defines the host's responsibilities and leanfran's decision rules.
 
@@ -225,8 +236,9 @@ The native Watchdog manages per-file workers. This boundary stays in place based
 - **Upstream protocol comparison.** `make check-acceptance` sends the same documents and requests to `lean --server` and leansail and compares all 59 upstream protocol entries: 34 requests, 10 client notifications, 3 server→client requests, 2 server notifications and 10 Widget RPC calls. All 59 match.
 - **Real editors.** `make check-editors` drives pinned Emacs / Eglot and Neovim through startup, diagnostics, hover, go to definition, completion, goal display, continuous typing, close and reopen, and exit, and compares the results with upstream.
 - **LSP conformance.** The [lsp-touchstone](https://github.com/conao3/rust-lsp-touchstone) strict client checks a real session with 0 errors and 0 warnings on both sides.
-- **Transport, cancellation, and fault recovery.** Tests cover partial frames, malformed messages, request ID reuse, cancellation during shutdown, and forced shutdown of a backend with a child process. Separate tests kill real FileWorker and Watchdog processes and verify worker recovery and disconnect errors.
-- **Proofs.** `make check` checks 33 leanfran theorems and 6 native backend equivalence theorems. It runs leankeel on the generated Lean sources and native proof modules after building them. `make audit` audits the leanfran theorems with leanassay.
+- **In-process deterministic simulation (`src/dst/`).** `cargo test` runs 36 Rust tests: 26 unit and deterministic property-based tests plus 10 in-process DST scenarios that cross-check exhaustive state-space exploration against Sleep Sets DPOR across concurrent edits, cancellations, FileWorker crashes (including in-flight fatal progress races), capability gating, Watchdog crashes, post-exit pipe closure and multi-file interleavings.
+- **Transport, cancellation, and fault recovery.** Integration tests cover partial and multi-megabyte frames, 64 MiB frame limits, malformed messages, request ID reuse, cancellation during shutdown, persistent index cache permissions (`0700`) and parent-PID guards, and forced shutdown of a backend process group with child workers. Separate fault tests kill real FileWorker and Watchdog processes across 5 failure scenarios (`worker_idle`, `worker_pending`, `worker_inflight_race`, `watchdog_idle`, and `watchdog_pending`) and verify worker recovery and disconnect diagnostics.
+- **Proofs.** `make check` checks 33 leanfran theorems and 6 native backend equivalence theorems. After building them, it runs leankeel with all 6 deny rules on `lean/LeanRustGen`, `audit/Audit`, and `native/Leansail{Completion,Symbols,Trace,Highlight}.lean`, and with `native/leankeel.toml` on `native/{Main,LeansailIndex}.lean`. `make audit` audits the leanfran theorems with leanassay.
 
 [docs/verification.md](docs/verification.md) has the commands, result files, the editor comparison table, error codes and the lsp-touchstone findings. [docs/acceptance.md](docs/acceptance.md) has the per-entry protocol results.
 

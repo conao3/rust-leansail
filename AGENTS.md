@@ -106,12 +106,15 @@ proof of equivalence.
 
 - `nix develop --command make audit`: audit the generated functions with `lake -d audit build --wfail`,
   on the developer's machine after a change to one of them or its theorems.
-- `nix develop --command make check`: build both backends, format, lint, check Lean
-  proofs, run Rust and protocol regressions, compare upstream
+- `nix develop --command make check`: build both backends, verify `lean/` and
+  `.leanfran/rust/cache/` freshness, format, lint (Clippy and Ruff), check Lean
+  proofs, run Rust unit/PBT/DST tests and protocol regressions, compare upstream
   acceptance and drive Emacs/Eglot and Neovim. After building the Lean proofs,
-  leankeel checks `lean/LeanRustGen` and the native completion, symbols and trace modules using the
+  leankeel checks `lean/LeanRustGen`, `audit/Audit`, and
+  `native/Leansail{Completion,Symbols,Trace,Highlight}.lean` using the
   six deny rules in `leankeel.toml`. The policy in `native/leankeel.toml`
-  allows unsafe declarations for `native/Main.lean`, which defines the backend entry point.
+  allows unsafe declarations for `native/Main.lean` and `native/LeansailIndex.lean`,
+  which define the backend entry point and compacted-region index loader.
 - `nix build`: build the packaged host and native backend.
 - `nix develop --command make check-protocol`: check a real LSP session with lsp-touchstone.
 

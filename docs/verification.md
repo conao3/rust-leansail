@@ -17,15 +17,19 @@ CI runs `make check`, `nix build` and `make check-protocol`. Since `make check` 
 
 ## What `make check` runs
 
-`make check` builds the native backend and the Rust host, then runs:
+`make check` isolates `LEANSAIL_INDEX_CACHE_DIR` to `target/test-index-cache`, builds the native backend and the Rust host, and runs:
 
-- format checks and Clippy
-- 29 leanfran theorems and 6 native backend equivalence theorems
-- 9 Rust unit tests
-- 5 capability communication test cases
-- regression checks for the existing 11 request kinds, plus edits, UTF-16 and multiple files
-- semantic tokens checks: repeated requests on the same version, edits, reopening, and the transition from partial responses to completion, all compared against upstream
-- `make check-acceptance` and `make check-editors`
+- generated-code freshness checks on `lean/` and `.leanfran/rust/cache/` (`git diff --exit-code` and untracked file checks)
+- format and lint checks (`nix fmt -- --ci`, `ruff check tests`, `ruff format --check tests`, and `cargo clippy --all-targets -- -D warnings`)
+- 33 leanfran theorems (`10` lifecycle, `8` capabilities, `10` recovery, and `5` index cache) and 6 native backend equivalence theorems (`4` highlight, `1` completion, and `1` workspace symbols), followed by `leankeel` checks across `lean/LeanRustGen`, `audit/Audit`, `native/Leansail{Completion,Symbols,Trace,Highlight}.lean` (`leankeel.toml`), and `native/{Main,LeansailIndex}.lean` (`native/leankeel.toml`)
+- 36 Rust `#[test]` functions (`26` unit and deterministic property-based tests plus `10` in-process deterministic simulation tests in `src/dst/` comparing full exploration with Sleep Sets DPOR)
+- Python benchmark and report unit tests (`tests/mathlib_upstream_report_test.py` and `tests/bench_mathlib_upstream_test.py`)
+- persistent index cache checks (`tests/index_cache.py`), workspace symbol parity checks (`tests/workspace_symbols.py`), and identifier completion parity checks (`tests/completion.py`)
+- 5 capability communication test cases (`tests/capabilities.py`, plus a Linux PID-namespace PID 1 session when user namespaces are available)
+- transport, framing, and lifecycle boundary checks (`tests/transport.py`) and multi-megabyte / 64 MiB frame-limit checks (`tests/large_frames.py`)
+- regression checks for the existing 11 request kinds, plus edits, UTF-16, multiple files, and lifecycle termination (`tests/baseline.py`)
+- semantic tokens checks: repeated requests on the same version, edits, reopening, UTF-16, and the transition from partial responses to completion, all compared against upstream (`tests/semantic_tokens.py`)
+- `make check-acceptance` (`tests/conformance.py` and `tests/recovery.py`) and `make check-editors` (`tests/editors.py`)
 
 ## Upstream protocol comparison
 
@@ -65,10 +69,10 @@ The check also covers cancellation, stale requests after edits, and fault checks
 | Request after `$/cancelRequest` | Returns `-32800` |
 | Request invalidated by an edit | Returns `-32801` |
 | Request on the latest document | Returns the latest type |
-| FileWorker crash | Forwards the fatal `$/lean/fileProgress` and `-32902` for in-flight requests. On the next request for that document, recovers the worker from the same version and content. |
-| Watchdog crash | Sends `-32603` to pending requests and `window/showMessage` to the client, then exits with code 255 |
+| FileWorker crash | Forwards the fatal `$/lean/fileProgress` and `-32902` for requests crashed on that worker. When a current-version request is already in flight (`fatalDecision` returns `restartNow`), sends an immediate synthetic empty-edit `didChange` on the current version so Watchdog restarts the worker without stalling; when idle (`markCrashed`), marks the document crashed and restarts it before the next request (`restartWorker`). |
+| Watchdog crash | Sends `-32603` (including the disconnect cause) to pending requests and `window/showMessage` to the client, then exits with code 255 |
 
-The fault checks cover both the idle and the in-request cases.
+`tests/recovery.py` checks 5 Leansail fault scenarios (`worker_idle`, `worker_pending`, `worker_inflight_race`, `watchdog_idle`, and `watchdog_pending`) plus the upstream worker baseline, backed by 10 Lean recovery theorems in `src/recovery.rs` (`responseDecision`, `restartWorker`, and `fatalDecision`).
 
 ## Real editor comparison
 

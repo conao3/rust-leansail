@@ -6,14 +6,30 @@ open Lean Lean.Server Lean.Server.Watchdog Lean.Lsp Lean.JsonRpc IO
 
 initialize indexRegions : IO.Ref (Array CompactedRegion) ← IO.mkRef #[]
 
-def inspectIndexCache (helper : String) (manifest : Json) (commit := false) : IO Json := do
+def runIndexHelper (helper : String) (args : Array String) (input? : Option String := none) :
+    IO String := do
+  let pid ← IO.Process.getPID
   let output ← IO.Process.output {
     cmd := helper
-    args := if commit then #["index-cache", "--commit"] else #["index-cache"]
-  } (some manifest.compress)
+    args := #["index-cache", "--parent-pid", toString pid] ++ args
+  } input?
   if output.exitCode != 0 then
     throw <| IO.userError s!"Index cache verification failed: {output.stderr}"
-  IO.ofExcept (Json.parse output.stdout)
+  pure output.stdout
+
+def inspectIndexCache (helper : String) (manifest : Json)
+    (commitPayload? : Option (System.FilePath × String) := none) : IO Json := do
+  let extra := match commitPayload? with
+    | some (payload, expectedKey) =>
+      #["--commit", "--payload", payload.toString, "--expected-key", expectedKey]
+    | none => #[]
+  let stdout ← runIndexHelper helper extra (some manifest.compress)
+  IO.ofExcept (Json.parse stdout)
+
+def prepareIndexTemp (helper : String) : IO System.FilePath := do
+  let stdout ← runIndexHelper helper #["--prepare-temp"]
+  let info ← IO.ofExcept (Json.parse stdout)
+  return System.FilePath.mk (← IO.ofExcept (info.getObjValAs? String "temporary"))
 
 def loadIndexSnapshot (path : System.FilePath) (referenceData : Std.Mutex ReferenceData) : IO Unit := do
   let ((ileans, symbols), region) ← unsafe CompactedRegion.read (α := ILeanMap × Leansail.SymbolCache) path #[]
@@ -66,19 +82,18 @@ def startLoadingIndex (referenceData : Std.Mutex ReferenceData) : IO Unit := do
     if failures == 0 then
       if let some cached := cached? then
         let _ ← ServerTask.IO.asTask do
+          let mut temporary? : Option System.FilePath := none
           try
-            let path := System.FilePath.mk (← IO.ofExcept (cached.getObjValAs? String "path"))
-            let temporary := System.FilePath.mk s!"{path}.{← IO.Process.getPID}"
+            let expectedKey ← IO.ofExcept (cached.getObjValAs? String "key")
+            let temporary ← prepareIndexTemp helper
+            temporary? := some temporary
             let _ ← unsafe CompactedRegion.save temporary `leansailIndex (ileans, symbols) #[] none
-            let current ← inspectIndexCache helper manifest
-            if (← IO.ofExcept (current.getObjValAs? String "key")) ==
-                (← IO.ofExcept (cached.getObjValAs? String "key")) then
-              IO.FS.rename temporary path
-              discard <| inspectIndexCache helper manifest true
+            let committed ← inspectIndexCache helper manifest (some (temporary, expectedKey))
+            if (← IO.ofExcept (committed.getObjValAs? Bool "valid")) then
               leansailTrace "index_saved"
-            else
-              IO.FS.removeFile temporary
           catch error =>
+            if let some temporary := temporary? then
+              try IO.FS.removeFile temporary catch _ => pure ()
             IO.eprintln s!"Failed to save index cache: {error}"
         pure ()
   referenceData.atomically do

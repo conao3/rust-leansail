@@ -26,6 +26,14 @@ enum Command {
     IndexCache {
         #[arg(long)]
         commit: bool,
+        #[arg(long)]
+        prepare_temp: bool,
+        #[arg(long)]
+        payload: Option<PathBuf>,
+        #[arg(long)]
+        expected_key: Option<String>,
+        #[arg(long)]
+        parent_pid: Option<u32>,
     },
     /// Manage and run the LSP server host
     Server {
@@ -64,7 +72,19 @@ fn main() -> std::process::ExitCode {
                     shutdown_timeout_ms,
                 },
         } => host::run(&backend, Duration::from_millis(shutdown_timeout_ms)),
-        Command::IndexCache { commit } => index_cache::run(commit),
+        Command::IndexCache {
+            commit,
+            prepare_temp,
+            payload,
+            expected_key,
+            parent_pid,
+        } => index_cache::run(index_cache::Options {
+            commit,
+            prepare_temp,
+            payload,
+            expected_key,
+            parent_pid,
+        }),
     };
     match result {
         Ok(code) => std::process::ExitCode::from(u8::try_from(code).unwrap_or(255)),

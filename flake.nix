@@ -44,7 +44,20 @@
           host = pkgs.rustPlatform.buildRustPackage {
             pname = "leansail";
             version = "0.1.1";
-            src = pkgs.lib.cleanSource ./.;
+            src = pkgs.lib.fileset.toSource {
+              root = ./.;
+              fileset = pkgs.lib.fileset.unions [
+                ./Cargo.toml
+                ./Cargo.lock
+                ./LICENSE
+                ./NOTICE
+                ./README.md
+                ./build.rs
+                ./leanfran.manifest.json
+                ./.leanfran/rust/cache
+                ./src
+              ];
+            };
             cargoLock.lockFile = ./Cargo.lock;
             nativeBuildInputs = [ pkgs.makeWrapper ];
             postInstall = ''

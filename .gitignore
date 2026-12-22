@@ -2,5 +2,8 @@
 /result
 /test-out/
 /native/.lake/
+/lean/.lake/
 /tests/__pycache__/
 /audit/.lake
+/.ruff_cache/
+/.claude-dev/

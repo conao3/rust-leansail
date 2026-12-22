@@ -6,7 +6,17 @@ description = "A Lean language server with a Rust host and Lean-verified lifecyc
 license = "Apache-2.0"
 repository = "https://github.com/conao3/rust-leansail"
 readme = "README.md"
-exclude = ["/docs", "/results"]
+include = [
+    "/Cargo.toml",
+    "/Cargo.lock",
+    "/LICENSE",
+    "/NOTICE",
+    "/README.md",
+    "/build.rs",
+    "/leanfran.manifest.json",
+    "/src/**",
+    "/.leanfran/rust/cache/**",
+]
 
 [dependencies]
 clap = { version = "4", features = ["derive", "env"] }

@@ -1,8 +1,10 @@
+use std::collections::VecDeque;
 use std::io::{self, BufRead, BufReader};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
+use std::sync::mpsc::{self, SyncSender};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -63,8 +65,13 @@ pub(crate) enum Event {
     Failed(io::Error, bool),
 }
 
+const WRITE_QUEUE_LIMIT: usize = 256 * 1024 * 1024;
+
 pub(crate) trait BackendSink {
     fn is_open(&self) -> bool;
+    fn overflowed(&self) -> bool {
+        false
+    }
     fn send(&mut self, frame: Vec<u8>) -> bool;
     fn close(&mut self);
 }
@@ -75,33 +82,132 @@ pub(crate) enum Flow {
     Stop,
 }
 
+struct WriteQueueState {
+    frames: VecDeque<Vec<u8>>,
+    bytes: usize,
+    closed: bool,
+    failed: bool,
+}
+
+struct WriteQueue {
+    state: Mutex<WriteQueueState>,
+    ready: Condvar,
+    limit: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EnqueueError {
+    Closed,
+    Overflow,
+}
+
+impl WriteQueue {
+    fn new(limit: usize) -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::new(WriteQueueState {
+                frames: VecDeque::new(),
+                bytes: 0,
+                closed: false,
+                failed: false,
+            }),
+            ready: Condvar::new(),
+            limit,
+        })
+    }
+
+    fn push(&self, frame: Vec<u8>) -> Result<(), EnqueueError> {
+        let mut state = self.state.lock().unwrap();
+        if state.closed || state.failed {
+            return Err(EnqueueError::Closed);
+        }
+        if state.bytes.saturating_add(frame.len()) > self.limit {
+            state.failed = true;
+            state.frames.clear();
+            state.bytes = 0;
+            self.ready.notify_all();
+            return Err(EnqueueError::Overflow);
+        }
+        state.bytes += frame.len();
+        state.frames.push_back(frame);
+        self.ready.notify_one();
+        Ok(())
+    }
+
+    fn pop(&self) -> Option<Vec<u8>> {
+        let mut state = self.state.lock().unwrap();
+        loop {
+            if state.failed {
+                return None;
+            }
+            if let Some(frame) = state.frames.pop_front() {
+                state.bytes -= frame.len();
+                return Some(frame);
+            }
+            if state.closed {
+                return None;
+            }
+            state = self.ready.wait(state).unwrap();
+        }
+    }
+
+    fn close(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.closed = true;
+        self.ready.notify_all();
+    }
+
+    fn fail(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.failed = true;
+        state.frames.clear();
+        state.bytes = 0;
+        self.ready.notify_all();
+    }
+}
+
 struct ChannelSink {
-    input: Option<Sender<Vec<u8>>>,
+    queue: Option<Arc<WriteQueue>>,
     closed: Option<Instant>,
+    overflowed: bool,
 }
 
 impl ChannelSink {
-    fn new(input: Sender<Vec<u8>>) -> Self {
+    fn new(queue: Arc<WriteQueue>) -> Self {
         Self {
-            input: Some(input),
+            queue: Some(queue),
             closed: None,
+            overflowed: false,
         }
     }
 }
 
 impl BackendSink for ChannelSink {
     fn is_open(&self) -> bool {
-        self.input.is_some()
+        self.queue.is_some()
+    }
+
+    fn overflowed(&self) -> bool {
+        self.overflowed
     }
 
     fn send(&mut self, frame: Vec<u8>) -> bool {
-        self.input
-            .as_ref()
-            .is_some_and(|input| input.send(frame).is_ok())
+        let Some(queue) = self.queue.as_ref() else {
+            return false;
+        };
+        match queue.push(frame) {
+            Ok(()) => true,
+            Err(EnqueueError::Overflow) => {
+                self.overflowed = true;
+                self.close();
+                false
+            }
+            Err(EnqueueError::Closed) => false,
+        }
     }
 
     fn close(&mut self) {
-        if self.input.take().is_some() {
+        if let Some(queue) = self.queue.take() {
+            queue.close();
             self.closed = Some(Instant::now());
         }
     }
@@ -136,17 +242,12 @@ fn parse_message(body: &[u8]) -> Result<Value, (i32, &'static str)> {
     Ok(message)
 }
 
-fn invalid_request(stdout: &mut impl io::Write, code: i32, message: &str) -> io::Result<Flow> {
-    let reply = json!({"jsonrpc":"2.0","id":null,"error":{"code":code,"message":message}});
-    framing::write(stdout, &serde_json::to_vec(&reply)?)?;
-    Ok(Flow::Continue)
-}
-
 #[derive(Clone)]
 pub(crate) struct Session {
     gate: Gate,
     recovery: Recovery,
     closed: bool,
+    stdout_closed: bool,
 }
 
 impl Session {
@@ -155,6 +256,7 @@ impl Session {
             gate: Gate::new(),
             recovery: Recovery::default(),
             closed: false,
+            stdout_closed: false,
         }
     }
 
@@ -173,6 +275,65 @@ impl Session {
         self.gate.exited()
     }
 
+    fn write_client(&mut self, stdout: &mut impl io::Write, body: &[u8]) -> io::Result<()> {
+        if self.gate.exited() || self.closed || self.stdout_closed {
+            return Ok(());
+        }
+        match framing::write(stdout, body) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {
+                self.stdout_closed = true;
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn invalid_request(
+        &mut self,
+        stdout: &mut impl io::Write,
+        code: i32,
+        message: &str,
+    ) -> io::Result<Flow> {
+        let reply = json!({"jsonrpc":"2.0","id":null,"error":{"code":code,"message":message}});
+        self.write_client(stdout, &serde_json::to_vec(&reply)?)?;
+        Ok(Flow::Continue)
+    }
+
+    fn disconnect_backend(
+        &mut self,
+        stdout: &mut impl io::Write,
+        overflowed: bool,
+    ) -> io::Result<Flow> {
+        let pending: Vec<Value> = self.recovery.fail_pending().collect();
+        let detail = if overflowed {
+            "Connection to the native Lean backend closed (write queue limit exceeded)"
+        } else {
+            "Connection to the native Lean backend closed"
+        };
+        let notice = if overflowed {
+            "Connection to the native Lean backend closed (write queue limit exceeded). Restart the language server."
+        } else {
+            "Connection to the native Lean backend closed. Restart the language server."
+        };
+        for id in pending {
+            let reply = json!({"jsonrpc":"2.0", "id":id,
+                "error":{"code":-32603,"message":detail}});
+            self.write_client(stdout, &serde_json::to_vec(&reply)?)?;
+        }
+        let notification = json!({"jsonrpc":"2.0", "method":"window/showMessage",
+            "params":{"type":1,"message":notice}});
+        self.write_client(stdout, &serde_json::to_vec(&notification)?)?;
+        Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            if overflowed {
+                "native Lean backend write queue exceeded 256 MiB limit"
+            } else {
+                "connection to the native Lean backend closed before exit"
+            },
+        ))
+    }
+
     pub(crate) fn handle(
         &mut self,
         event: Event,
@@ -185,14 +346,14 @@ impl Session {
             Event::Client(body) => {
                 let message = match parse_message(&body) {
                     Ok(message) => message,
-                    Err((code, message)) => return invalid_request(stdout, code, message),
+                    Err((code, message)) => return self.invalid_request(stdout, code, message),
                 };
                 if message.get("method").is_some()
                     && message
                         .get("id")
                         .is_some_and(|id| self.recovery.has_pending(id))
                 {
-                    return invalid_request(stdout, -32600, "Request ID is already in use");
+                    return self.invalid_request(stdout, -32600, "Request ID is already in use");
                 }
                 // The gate still owns forwarding. A cancellation can suppress a
                 // pending ordinary reply even when the gate is already stopping.
@@ -204,7 +365,7 @@ impl Session {
                             && !self.gate.exited()
                             && !self.closed
                         {
-                            return backend_disconnected(stdout, self.recovery.fail_pending());
+                            return self.disconnect_backend(stdout, backend.overflowed());
                         }
                         if message.get("method").and_then(Value::as_str)
                             == Some("textDocument/didOpen")
@@ -214,7 +375,7 @@ impl Session {
                     }
                     Action::Drop => {}
                     Action::Reply(reply) => {
-                        framing::write(stdout, &serde_json::to_vec(&reply)?)?;
+                        self.write_client(stdout, &serde_json::to_vec(&reply)?)?;
                     }
                 }
                 if self.gate.exited() {
@@ -223,12 +384,12 @@ impl Session {
                 }
             }
             Event::Server(body) => {
+                if self.gate.exited() || self.closed {
+                    return Ok(Flow::Continue);
+                }
                 let message = match parse_message(&body) {
                     Ok(message) => message,
-                    Err(_) if !self.gate.exited() && !self.closed => {
-                        return backend_disconnected(stdout, self.recovery.fail_pending());
-                    }
-                    Err(_) => return Ok(Flow::Stop),
+                    Err(_) => return self.disconnect_backend(stdout, false),
                 };
                 if message.pointer("/result/capabilities").is_some() {
                     trace("initialize_response")?;
@@ -249,7 +410,7 @@ impl Session {
                     && !self.closed
                     && !backend.send(serde_json::to_vec(&restart)?)
                 {
-                    return backend_disconnected(stdout, self.recovery.fail_pending());
+                    return self.disconnect_backend(stdout, backend.overflowed());
                 }
                 let body = if let Some(reply) = &reply {
                     serde_json::to_vec(reply)?
@@ -257,7 +418,7 @@ impl Session {
                     body
                 };
                 match self.gate.server(&message) {
-                    Action::Forward => framing::write(stdout, &body)?,
+                    Action::Forward => self.write_client(stdout, &body)?,
                     Action::Drop => {}
                     Action::Reply(reply) => {
                         if backend.is_open()
@@ -265,7 +426,7 @@ impl Session {
                             && !self.gate.exited()
                             && !self.closed
                         {
-                            return backend_disconnected(stdout, self.recovery.fail_pending());
+                            return self.disconnect_backend(stdout, backend.overflowed());
                         }
                     }
                 }
@@ -276,18 +437,18 @@ impl Session {
             }
             Event::ServerClosed => {
                 if !self.gate.exited() && !self.closed {
-                    return backend_disconnected(stdout, self.recovery.fail_pending());
+                    return self.disconnect_backend(stdout, false);
                 }
                 return Ok(Flow::Stop);
             }
             Event::WriteFailed => {
                 if !self.gate.exited() && !self.closed {
-                    return backend_disconnected(stdout, self.recovery.fail_pending());
+                    return self.disconnect_backend(stdout, backend.overflowed());
                 }
             }
             Event::Failed(_, false) => {
                 if !self.gate.exited() && !self.closed {
-                    return backend_disconnected(stdout, self.recovery.fail_pending());
+                    return self.disconnect_backend(stdout, false);
                 }
                 return Ok(Flow::Stop);
             }
@@ -297,6 +458,16 @@ impl Session {
     }
 }
 
+#[cfg(target_os = "linux")]
+unsafe fn siginfo_pid(info: &libc::siginfo_t) -> libc::pid_t {
+    unsafe { info.si_pid() }
+}
+
+#[cfg(not(target_os = "linux"))]
+unsafe fn siginfo_pid(info: &libc::siginfo_t) -> libc::pid_t {
+    info.si_pid
+}
+
 struct Backend {
     child: Child,
     reaped: bool,
@@ -304,9 +475,36 @@ struct Backend {
 
 impl Backend {
     fn try_wait(&mut self) -> io::Result<Option<i32>> {
-        let Some(status) = self.child.try_wait()? else {
+        if self.reaped {
             return Ok(None);
-        };
+        }
+        let id = self.child.id();
+        loop {
+            let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+            let rc = unsafe {
+                libc::waitid(
+                    libc::P_PID,
+                    id as libc::id_t,
+                    &mut info,
+                    libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+                )
+            };
+            if rc != 0 {
+                let error = io::Error::last_os_error();
+                if error.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(error);
+            }
+            if unsafe { siginfo_pid(&info) } == 0 {
+                return Ok(None);
+            }
+            break;
+        }
+        // Keep the leader unreaped via WNOWAIT until its process group receives
+        // SIGKILL so any surviving FileWorker processes cannot outlive the group.
+        unsafe { libc::kill(-(id as libc::pid_t), libc::SIGKILL) };
+        let status = self.child.wait()?;
         self.reaped = true;
         Ok(Some(status.code().unwrap_or(255)))
     }
@@ -320,6 +518,7 @@ impl Drop for Backend {
             unsafe { libc::kill(-(self.child.id() as libc::pid_t), libc::SIGKILL) };
             let _ = self.child.kill();
             let _ = self.child.wait();
+            self.reaped = true;
         }
     }
 }
@@ -353,27 +552,10 @@ fn pump(mut reader: impl BufRead, events: SyncSender<Event>, client: bool) {
     }
 }
 
-fn backend_disconnected(
-    stdout: &mut impl io::Write,
-    pending: impl Iterator<Item = Value>,
-) -> io::Result<Flow> {
-    for id in pending {
-        let reply = json!({"jsonrpc":"2.0", "id":id,
-            "error":{"code":-32603,"message":"Connection to the native Lean backend closed"}});
-        framing::write(stdout, &serde_json::to_vec(&reply)?)?;
-    }
-    let notification = json!({"jsonrpc":"2.0", "method":"window/showMessage",
-        "params":{"type":1,"message":"Connection to the native Lean backend closed. Restart the language server."}});
-    framing::write(stdout, &serde_json::to_vec(&notification)?)?;
-    Err(io::Error::new(
-        io::ErrorKind::UnexpectedEof,
-        "connection to the native Lean backend closed before exit",
-    ))
-}
-
-fn writer(mut input: impl io::Write, frames: Receiver<Vec<u8>>, events: SyncSender<Event>) {
-    for body in frames {
+fn writer(mut input: impl io::Write, queue: Arc<WriteQueue>, events: SyncSender<Event>) {
+    while let Some(body) = queue.pop() {
         if framing::write(&mut input, &body).is_err() {
+            queue.fail();
             let _ = events.send(Event::WriteFailed);
             return;
         }
@@ -435,11 +617,11 @@ pub fn run(path: &Path, shutdown_timeout: Duration) -> io::Result<i32> {
     let backend_stdin = backend.child.stdin.take().unwrap();
     let output = backend.child.stdout.take().unwrap();
     let (events, receive) = mpsc::sync_channel(64);
-    let (writer_tx, writer_rx) = mpsc::channel();
-    let mut sink = ChannelSink::new(writer_tx);
+    let write_queue = WriteQueue::new(WRITE_QUEUE_LIMIT);
+    let mut sink = ChannelSink::new(Arc::clone(&write_queue));
     let client_events = events.clone();
     let writer_events = events.clone();
-    thread::spawn(move || writer(backend_stdin, writer_rx, writer_events));
+    thread::spawn(move || writer(backend_stdin, write_queue, writer_events));
     thread::spawn(move || pump(BufReader::new(io::stdin()), client_events, true));
     thread::spawn(move || pump(BufReader::new(output), events, false));
     let mut session = Session::new();
@@ -667,5 +849,138 @@ mod tests {
             true,
         );
         assert_eq!(session.pending_ids(), [json!(1)]);
+    }
+
+    struct BrokenPipeWriter;
+
+    impl io::Write for BrokenPipeWriter {
+        fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+            Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "client pipe closed",
+            ))
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "client pipe closed",
+            ))
+        }
+    }
+
+    #[test]
+    fn late_server_frames_and_broken_pipe_after_exit_or_close_do_not_fail() {
+        let (mut session, mut output) = running();
+        let mut broken = BrokenPipeWriter;
+        let notif = serde_json::to_vec(&json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/publishDiagnostics",
+            "params": {"uri": "file:///a.lean", "diagnostics": []}
+        }))
+        .unwrap();
+
+        // BrokenPipe arriving right before Client(exit) transitions stdout to suppressed
+        // without failing the session.
+        assert_eq!(
+            session
+                .handle(
+                    Event::Server(notif.clone()),
+                    &mut broken,
+                    &mut output.sink,
+                    &mut |_| Ok(())
+                )
+                .unwrap(),
+            Flow::Continue
+        );
+        let exit_body = serde_json::to_vec(&json!({"jsonrpc": "2.0", "method": "exit"})).unwrap();
+        assert_eq!(
+            session
+                .handle(
+                    Event::Client(exit_body),
+                    &mut broken,
+                    &mut output.sink,
+                    &mut |_| Ok(())
+                )
+                .unwrap(),
+            Flow::Continue
+        );
+        // Late server frames after exit are drained without writing to stdout.
+        assert_eq!(
+            session
+                .handle(
+                    Event::Server(notif),
+                    &mut broken,
+                    &mut output.sink,
+                    &mut |_| Ok(())
+                )
+                .unwrap(),
+            Flow::Continue
+        );
+        assert_eq!(
+            session
+                .handle(
+                    Event::ServerClosed,
+                    &mut broken,
+                    &mut output.sink,
+                    &mut |_| Ok(())
+                )
+                .unwrap(),
+            Flow::Stop
+        );
+    }
+
+    #[test]
+    fn bounded_write_queue_disconnects_cleanly_on_overflow() {
+        let (mut session, mut output) = running();
+        output.bytes.clear();
+        let queue = WriteQueue::new(128);
+        let mut sink = ChannelSink::new(Arc::clone(&queue));
+
+        let hover = serde_json::to_vec(&json!({
+            "jsonrpc": "2.0",
+            "id": 42,
+            "method": "textDocument/hover",
+            "params": {"textDocument": {"uri": "file:///a.lean"}}
+        }))
+        .unwrap();
+        assert_eq!(
+            session
+                .handle(
+                    Event::Client(hover),
+                    &mut output.bytes,
+                    &mut sink,
+                    &mut |_| Ok(())
+                )
+                .unwrap(),
+            Flow::Continue
+        );
+
+        let oversized = serde_json::to_vec(&json!({
+            "jsonrpc": "2.0",
+            "method": "$/noop",
+            "params": {"pad": "x".repeat(256)}
+        }))
+        .unwrap();
+        let err = session
+            .handle(
+                Event::Client(oversized),
+                &mut output.bytes,
+                &mut sink,
+                &mut |_| Ok(()),
+            )
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("write queue"),
+            "unexpected error: {err}"
+        );
+        assert!(sink.overflowed());
+        assert_eq!(queue.state.lock().unwrap().bytes, 0);
+
+        let replies = output.replies();
+        assert_eq!(replies.len(), 2);
+        assert_eq!(replies[0]["id"], 42);
+        assert_eq!(replies[0]["error"]["code"], -32603);
+        assert_eq!(replies[1]["method"], "window/showMessage");
     }
 }

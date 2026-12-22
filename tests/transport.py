@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -50,6 +51,64 @@ def backend():
         send(sink, id="shutdown", result=None)
         assert receive(source)["method"] == "exit"
         assert source.read() == b""
+    elif case == "late-notifications-exit":
+        assert receive(source)["method"] == "initialized"
+        assert receive(source)["method"] == "shutdown"
+        send(sink, id="shutdown", result=None)
+        assert receive(source)["method"] == "exit"
+        assert source.read() == b""
+        payload = frame(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "textDocument/publishDiagnostics",
+                    "params": {
+                        "uri": "file:///late.lean",
+                        "diagnostics": [],
+                        "pad": "x" * 256,
+                    },
+                }
+            ).encode()
+        )
+        for _ in range(2000):
+            sink.write(payload)
+        sink.flush()
+    elif case == "late-notifications-eof":
+        assert receive(source)["method"] == "initialized"
+        assert source.read() == b""
+        payload = frame(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "textDocument/publishDiagnostics",
+                    "params": {
+                        "uri": "file:///late.lean",
+                        "diagnostics": [],
+                        "pad": "x" * 256,
+                    },
+                }
+            ).encode()
+        )
+        for _ in range(2000):
+            sink.write(payload)
+        sink.flush()
+    elif case == "orphan-on-exit":
+        pid_file = Path(os.environ["LEANSAIL_TEST_PID_FILE"])
+        worker = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+        )
+        pid_file.write_text(str(worker.pid))
+        assert receive(source)["method"] == "initialized"
+        assert receive(source)["method"] == "shutdown"
+        send(sink, id="shutdown", result=None)
+        assert receive(source)["method"] == "exit"
+        os.close(sink.fileno())
+        return
+    elif case == "queue-overflow":
+        assert receive(source)["method"] == "initialized"
+        time.sleep(10)
     else:
         source.read()
         if case == "timeout-stdout-closed":
@@ -58,7 +117,10 @@ def backend():
 
 
 @contextmanager
-def launch(case):
+def launch(case, extra_env=None, shutdown_timeout_ms="300"):
+    env = dict(os.environ, LEANSAIL_TEST_TRANSPORT=case)
+    if extra_env:
+        env.update(extra_env)
     with subprocess.Popen(
         [
             "target/debug/leansail",
@@ -67,12 +129,12 @@ def launch(case):
             "--backend",
             str(Path(__file__).resolve()),
             "--shutdown-timeout-ms",
-            "300",
+            shutdown_timeout_ms,
         ],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        env=dict(os.environ, LEANSAIL_TEST_TRANSPORT=case),
+        env=env,
     ) as process:
         try:
             yield process
@@ -129,6 +191,95 @@ def forced_shutdown(case):
         assert time.monotonic() - started < 3
 
 
+def late_notifications_do_not_break_shutdown():
+    with launch("late-notifications-exit", shutdown_timeout_ms="2000") as process:
+        send(process.stdin, id=1, method="initialize")
+        assert receive(process.stdout)["id"] == 1
+        send(process.stdin, method="initialized")
+        send(process.stdin, id="shutdown", method="shutdown")
+        assert receive(process.stdout)["id"] == "shutdown"
+        send(process.stdin, method="exit")
+        process.stdin.close()
+        process.stdout.close()
+        stderr = process.stderr.read()
+        assert process.wait(timeout=3) == 0, stderr
+
+    with launch("late-notifications-eof", shutdown_timeout_ms="2000") as process:
+        send(process.stdin, id=1, method="initialize")
+        assert receive(process.stdout)["id"] == 1
+        send(process.stdin, method="initialized")
+        process.stdin.close()
+        process.stdout.close()
+        stderr = process.stderr.read()
+        assert process.wait(timeout=3) == 0, stderr
+
+
+def process_group_cleaned_on_leader_exit():
+    with tempfile.TemporaryDirectory() as tmp:
+        pid_file = Path(tmp) / "worker.pid"
+        with launch(
+            "orphan-on-exit",
+            extra_env={"LEANSAIL_TEST_PID_FILE": str(pid_file)},
+            shutdown_timeout_ms="2000",
+        ) as process:
+            send(process.stdin, id=1, method="initialize")
+            assert receive(process.stdout)["id"] == 1
+            send(process.stdin, method="initialized")
+            send(process.stdin, id="shutdown", method="shutdown")
+            assert receive(process.stdout)["id"] == "shutdown"
+            send(process.stdin, method="exit")
+            started = time.monotonic()
+            _, stderr = process.communicate(timeout=3)
+            assert process.returncode == 0, stderr
+            assert time.monotonic() - started < 1.5
+        worker_pid = int(pid_file.read_text().strip())
+        deadline = time.monotonic() + 1.0
+        alive = True
+        while time.monotonic() < deadline:
+            try:
+                os.kill(worker_pid, 0)
+            except ProcessLookupError:
+                alive = False
+                break
+            time.sleep(0.02)
+        assert not alive, f"orphan worker {worker_pid} survived process group cleanup"
+
+
+def write_queue_backpressure_disconnects():
+    with launch("queue-overflow", shutdown_timeout_ms="1000") as process:
+        send(process.stdin, id=1, method="initialize")
+        assert receive(process.stdout)["id"] == 1
+        send(process.stdin, method="initialized")
+        send(
+            process.stdin,
+            id=77,
+            method="textDocument/hover",
+            params={"textDocument": {"uri": "file:///a.lean"}},
+        )
+        chunk = frame(
+            b'{"jsonrpc":"2.0","method":"$/noop","params":"'
+            + (b"x" * (33 * 1024 * 1024))
+            + b'"}'
+        )
+        try:
+            for _ in range(12):
+                process.stdin.write(chunk)
+                process.stdin.flush()
+        except BrokenPipeError:
+            pass
+        reply = receive(process.stdout)
+        assert reply["id"] == 77 and reply["error"]["code"] == -32603, reply
+        notice = receive(process.stdout)
+        assert notice["method"] == "window/showMessage", notice
+        try:
+            process.stdin.close()
+        except BrokenPipeError:
+            pass
+        stderr = process.stderr.read()
+        assert process.wait(timeout=5) == 255, stderr
+        assert b"write queue" in stderr, stderr
+
+
 def main():
     if sys.argv[1:] == ["--server"]:
         backend()
@@ -138,6 +289,9 @@ def main():
     malformed_backend_response()
     forced_shutdown("timeout-eof")
     forced_shutdown("timeout-stdout-closed")
+    late_notifications_do_not_break_shutdown()
+    process_group_cleaned_on_leader_exit()
+    write_queue_backpressure_disconnects()
     print("LSP framing, malformed messages, and forced shutdown passed")
 
 

@@ -31,14 +31,14 @@ def prepareIndexTemp (helper : String) : IO System.FilePath := do
   let info ← IO.ofExcept (Json.parse stdout)
   return System.FilePath.mk (← IO.ofExcept (info.getObjValAs? String "temporary"))
 
-def loadIndexSnapshot (path : System.FilePath) (referenceData : Std.Mutex ReferenceData) : IO Unit := do
-  let ((ileans, symbols), region) ← unsafe CompactedRegion.read (α := ILeanMap × Leansail.SymbolCache) path #[]
+unsafe def loadIndexSnapshot (path : System.FilePath) (referenceData : Std.Mutex ReferenceData) : IO Unit := do
+  let ((ileans, symbols), region) ← CompactedRegion.read (α := ILeanMap × Leansail.SymbolCache) path #[]
   indexRegions.modify (·.push region)
   Leansail.symbolCache.atomically (set symbols)
   referenceData.atomically do
     modify fun rd => rd.modifyReferences fun refs => { refs with ileans }
 
-def startLoadingIndex (referenceData : Std.Mutex ReferenceData) : IO Unit := do
+unsafe def startLoadingIndex (referenceData : Std.Mutex ReferenceData) : IO Unit := do
   let some helper ← IO.getEnv "LEANSAIL_INDEX_HELPER"
     | startLoadingReferences referenceData
   let task ← ServerTask.IO.asTask do
@@ -87,7 +87,7 @@ def startLoadingIndex (referenceData : Std.Mutex ReferenceData) : IO Unit := do
             let expectedKey ← IO.ofExcept (cached.getObjValAs? String "key")
             let temporary ← prepareIndexTemp helper
             temporary? := some temporary
-            let _ ← unsafe CompactedRegion.save temporary `leansailIndex (ileans, symbols) #[] none
+            let _ ← CompactedRegion.save temporary `leansailIndex (ileans, symbols) #[] none
             let committed ← inspectIndexCache helper manifest (some (temporary, expectedKey))
             if (← IO.ofExcept (committed.getObjValAs? Bool "valid")) then
               leansailTrace "index_saved"
@@ -226,7 +226,7 @@ def initAndRunSymbolWatchdog : ServerM Unit := do
     | _ =>
       continue
 
-def runIndexedWatchdog (args : List String) : IO UInt32 := do
+unsafe def runIndexedWatchdog (args : List String) : IO UInt32 := do
   let i ← IO.getStdin
   let o ← IO.getStdout
   let workerPath ← findWorkerPath

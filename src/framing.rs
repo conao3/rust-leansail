@@ -161,4 +161,110 @@ mod tests {
             assert!(read(&mut Cursor::new(wire)).is_err());
         }
     }
+
+    struct Rng(u64);
+
+    impl Rng {
+        fn new(seed: u64) -> Self {
+            Self(seed)
+        }
+
+        fn next_u64(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        }
+
+        fn range(&mut self, upper: usize) -> usize {
+            (self.next_u64() as usize) % upper
+        }
+
+        fn bytes(&mut self, len: usize) -> Vec<u8> {
+            let mut out = vec![0u8; len];
+            for chunk in out.chunks_mut(8) {
+                let word = self.next_u64().to_le_bytes();
+                chunk.copy_from_slice(&word[..chunk.len()]);
+            }
+            out
+        }
+    }
+
+    #[test]
+    fn property_arbitrary_payloads_round_trip_across_chunk_boundaries() {
+        let mut rng = Rng::new(0x4C45_414E_5341_494C);
+        for case in 0..300 {
+            let frame_count = 1 + rng.range(5);
+            let mut expected = Vec::with_capacity(frame_count);
+            let mut wire = Vec::new();
+            for _ in 0..frame_count {
+                let len = match case % 6 {
+                    0 => 0,
+                    1 => rng.range(16),
+                    2 => rng.range(512),
+                    3 => rng.range(8192),
+                    _ => rng.range(2048),
+                };
+                let mut body = rng.bytes(len);
+                if case % 5 == 0 {
+                    body.extend_from_slice(b"\r\nContent-Length: 0\r\n\r\n");
+                }
+                write(&mut wire, &body).unwrap();
+                expected.push(body);
+            }
+            let cap = 1 + rng.range(257);
+            let mut reader = BufReader::with_capacity(cap, Cursor::new(wire));
+            for body in &expected {
+                assert_eq!(read(&mut reader).unwrap().as_ref(), Some(body));
+            }
+            assert_eq!(read(&mut reader).unwrap(), None);
+        }
+    }
+
+    #[test]
+    fn property_arbitrary_wire_bytes_never_panic_and_respect_limits() {
+        let mut rng = Rng::new(0x5042_545F_4652_414D);
+        for case in 0..1500 {
+            let wire = match case % 5 {
+                0 => {
+                    let len = rng.range(1024);
+                    rng.bytes(len)
+                }
+                1 => format!(
+                    "Content-Length: {}\r\n\r\n",
+                    BODY_LIMIT + 1 + rng.range(1000)
+                )
+                .into_bytes(),
+                2 => {
+                    let mut buf = format!("X-Pad: {}\r\n", "a".repeat(HEADER_LIMIT)).into_bytes();
+                    buf.extend_from_slice(b"Content-Length: 2\r\n\r\n{}");
+                    buf
+                }
+                3 => {
+                    let mut buf = Vec::new();
+                    let body_len = rng.range(128);
+                    let body = rng.bytes(body_len);
+                    write(&mut buf, &body).unwrap();
+                    if !buf.is_empty() {
+                        let idx = rng.range(buf.len());
+                        buf[idx] ^= 1 << (rng.range(8));
+                    }
+                    buf
+                }
+                _ => {
+                    let declared = 1 + rng.range(256);
+                    let actual = rng.range(declared);
+                    let mut buf = format!("Content-Length: {declared}\r\n\r\n").into_bytes();
+                    buf.extend_from_slice(&rng.bytes(actual));
+                    buf
+                }
+            };
+            let cap = 1 + rng.range(64);
+            let mut reader = BufReader::with_capacity(cap, Cursor::new(wire));
+            if let Ok(Some(body)) = read(&mut reader) {
+                assert!(body.len() <= BODY_LIMIT);
+            }
+        }
+    }
 }

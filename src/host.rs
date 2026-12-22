@@ -1123,4 +1123,122 @@ mod tests {
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    #[test]
+    fn property_parse_message_uniquely_classifies_accepted_envelopes() {
+        let mut seed = 0x4A53_4F4E_5250_4332u64;
+        let mut next = || {
+            seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = seed;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        };
+
+        let jsonrpc_choices = [None, Some(json!("2.0")), Some(json!("1.0")), Some(json!(2))];
+        let id_choices = [
+            None,
+            Some(Value::Null),
+            Some(json!(0)),
+            Some(json!(-42)),
+            Some(json!(u64::MAX)),
+            Some(json!(1.5)),
+            Some(json!("req-1")),
+            Some(json!(true)),
+            Some(json!([1])),
+            Some(json!({"id": 1})),
+        ];
+        let method_choices = [
+            None,
+            Some(Value::Null),
+            Some(json!("textDocument/hover")),
+            Some(json!("")),
+            Some(json!(123)),
+            Some(json!(["hover"])),
+        ];
+        let result_choices = [
+            None,
+            Some(Value::Null),
+            Some(json!({"ok": true})),
+            Some(json!(7)),
+        ];
+        let error_choices = [
+            None,
+            Some(Value::Null),
+            Some(json!("boom")),
+            Some(json!([])),
+            Some(json!({"code": -32601, "message": "not found"})),
+        ];
+
+        for i in 0..2000 {
+            let candidate = if i % 10 == 0 {
+                let mut raw = Vec::new();
+                for _ in 0..((next() as usize) % 48) {
+                    raw.push(next() as u8);
+                }
+                raw
+            } else if i % 10 == 1 {
+                serde_json::to_vec(&match (next() as usize) % 4 {
+                    0 => Value::Null,
+                    1 => json!(true),
+                    2 => json!(123),
+                    _ => json!([{"jsonrpc": "2.0", "id": 1, "method": "initialize"}]),
+                })
+                .unwrap()
+            } else {
+                let mut obj = serde_json::Map::new();
+                if let Some(v) = &jsonrpc_choices[(next() as usize) % jsonrpc_choices.len()] {
+                    obj.insert("jsonrpc".to_owned(), v.clone());
+                }
+                if let Some(v) = &id_choices[(next() as usize) % id_choices.len()] {
+                    obj.insert("id".to_owned(), v.clone());
+                }
+                if let Some(v) = &method_choices[(next() as usize) % method_choices.len()] {
+                    obj.insert("method".to_owned(), v.clone());
+                }
+                if let Some(v) = &result_choices[(next() as usize) % result_choices.len()] {
+                    obj.insert("result".to_owned(), v.clone());
+                }
+                if let Some(v) = &error_choices[(next() as usize) % error_choices.len()] {
+                    obj.insert("error".to_owned(), v.clone());
+                }
+                if (next() & 1) == 1 {
+                    obj.insert("params".to_owned(), json!({"x": 1}));
+                }
+                serde_json::to_vec(&Value::Object(obj)).unwrap()
+            };
+
+            match parse_message(&candidate) {
+                Ok(msg) => {
+                    assert!(msg.is_object());
+                    assert_eq!(msg["jsonrpc"], "2.0");
+                    let is_request = msg.get("method").is_some_and(Value::is_string)
+                        && msg.get("id").is_some_and(request_id)
+                        && msg.get("result").is_none()
+                        && msg.get("error").is_none();
+                    let is_notification = msg.get("method").is_some_and(Value::is_string)
+                        && msg.get("id").is_none()
+                        && msg.get("result").is_none()
+                        && msg.get("error").is_none();
+                    let is_response = msg.get("method").is_none()
+                        && msg
+                            .get("id")
+                            .is_some_and(|id| id.is_null() || request_id(id))
+                        && (msg.get("result").is_some() ^ msg.get("error").is_some())
+                        && msg.get("error").is_none_or(Value::is_object);
+                    assert_eq!(
+                        usize::from(is_request)
+                            + usize::from(is_notification)
+                            + usize::from(is_response),
+                        1,
+                        "accepted message must belong to exactly one category: {msg}"
+                    );
+                }
+                Err((extracted_id, code, _)) => {
+                    assert!(code == -32700 || code == -32600);
+                    assert!(extracted_id.is_null() || request_id(&extracted_id));
+                }
+            }
+        }
+    }
 }

@@ -13,8 +13,9 @@ check: build
 	cargo clippy --all-targets -- -D warnings
 	lake -d lean build --wfail
 	leankeel --output text source check-source --config leankeel.toml --paths lean/LeanRustGen
-	leankeel --output text source check-source --config leankeel.toml --paths native/LeansailCompletion.lean native/LeansailSymbols.lean native/LeansailTrace.lean
-	leankeel --output text source check-source --config native/leankeel.toml --paths native/Main.lean
+	leankeel --output text source check-source --config leankeel.toml --paths audit/Audit
+	leankeel --output text source check-source --config leankeel.toml --paths native/LeansailCompletion.lean native/LeansailSymbols.lean native/LeansailTrace.lean native/LeansailHighlight.lean
+	leankeel --output text source check-source --config native/leankeel.toml --paths native/Main.lean native/LeansailIndex.lean
 	cargo test
 	python3 tests/mathlib_upstream_report_test.py
 	python3 tests/index_cache.py

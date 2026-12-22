@@ -94,6 +94,7 @@ enum ClientAction {
     WaitAllResponses(Vec<Value>),
     WaitServerRequest(&'static str),
     CloseStdin,
+    ClosePipes,
 }
 
 #[derive(Debug, Clone)]
@@ -153,6 +154,7 @@ struct WatchdogSim {
     workers: BTreeMap<usize, FileWorkerSim>,
     next_gen: u64,
     pending_server_reqs: VecDeque<Value>,
+    pending_post_shutdown_notifs: VecDeque<Value>,
     server_req_responses: BTreeMap<String, Value>,
     restarts: BTreeMap<usize, usize>,
     spurious_synthetic_restarts: usize,
@@ -160,7 +162,11 @@ struct WatchdogSim {
 }
 
 impl WatchdogSim {
-    fn new(server_reqs: Vec<Value>, emit_initial_progress: bool) -> Self {
+    fn new(
+        server_reqs: Vec<Value>,
+        post_shutdown_notifs: Vec<Value>,
+        emit_initial_progress: bool,
+    ) -> Self {
         Self {
             alive: true,
             initialized: false,
@@ -170,6 +176,7 @@ impl WatchdogSim {
             workers: BTreeMap::new(),
             next_gen: 1,
             pending_server_reqs: server_reqs.into(),
+            pending_post_shutdown_notifs: post_shutdown_notifs.into(),
             server_req_responses: BTreeMap::new(),
             restarts: BTreeMap::new(),
             spurious_synthetic_restarts: 0,
@@ -219,6 +226,38 @@ fn pop_frame(buf: &mut Vec<u8>) -> Option<Vec<u8>> {
     Some(body)
 }
 
+#[derive(Debug, Clone, Default)]
+struct ClientPipe {
+    buf: Vec<u8>,
+    broken: bool,
+    touched: bool,
+}
+
+impl std::io::Write for ClientPipe {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.touched = true;
+        if self.broken {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "simulated client pipe closed",
+            ));
+        }
+        self.buf.extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.touched = true;
+        if self.broken {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "simulated client pipe closed",
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone)]
 struct SimBackendSink {
     writer_queue: VecDeque<Vec<u8>>,
@@ -256,6 +295,7 @@ struct SimConfig {
     client_supports_refresh: bool,
     client_supports_registration: bool,
     server_reqs: Vec<Value>,
+    post_shutdown_notifs: Vec<Value>,
     max_worker_crashes: usize,
     worker_crash_uris: Vec<usize>,
     max_watchdog_crashes: usize,
@@ -272,6 +312,7 @@ impl Default for SimConfig {
             client_supports_refresh: false,
             client_supports_registration: false,
             server_reqs: Vec::new(),
+            post_shutdown_notifs: Vec::new(),
             max_worker_crashes: 0,
             worker_crash_uris: vec![0],
             max_watchdog_crashes: 0,
@@ -297,7 +338,7 @@ struct SimState {
     editor_cancelled_ids: BTreeSet<String>,
 
     client_to_host: Vec<u8>,
-    host_to_client: Vec<u8>,
+    host_to_client: ClientPipe,
     events_queue: VecDeque<SimEventKind>,
     sink: SimBackendSink,
     backend_stdin: Vec<u8>,
@@ -336,7 +377,11 @@ impl SimState {
     fn new(cfg: SimConfig) -> Self {
         let setup = cfg.setup.clone();
         let script = cfg.script.clone();
-        let watchdog = WatchdogSim::new(cfg.server_reqs.clone(), cfg.emit_initial_progress);
+        let watchdog = WatchdogSim::new(
+            cfg.server_reqs.clone(),
+            cfg.post_shutdown_notifs.clone(),
+            cfg.emit_initial_progress,
+        );
         let worker_crashes_left = cfg.max_worker_crashes;
         let watchdog_crashes_left = cfg.max_watchdog_crashes;
         let mut s = Self {
@@ -352,7 +397,7 @@ impl SimState {
             editor_doc_revisions: BTreeMap::new(),
             editor_cancelled_ids: BTreeSet::new(),
             client_to_host: Vec::new(),
-            host_to_client: Vec::new(),
+            host_to_client: ClientPipe::default(),
             events_queue: VecDeque::new(),
             sink: SimBackendSink {
                 writer_queue: VecDeque::new(),
@@ -415,7 +460,7 @@ impl SimState {
             return false;
         }
         match &self.script[self.script_pc] {
-            ClientAction::Send(_) | ClientAction::CloseStdin => true,
+            ClientAction::Send(_) | ClientAction::CloseStdin | ClientAction::ClosePipes => true,
             ClientAction::WaitResponse(id) => self.editor_responses.contains_key(&Self::id_key(id)),
             ClientAction::WaitAllResponses(ids) => ids
                 .iter()
@@ -432,7 +477,7 @@ impl SimState {
         if self.editor_send_enabled() {
             out.push(ActorId::EditorSend);
         }
-        if !self.host_to_client.is_empty() {
+        if !self.host_to_client.broken && !self.host_to_client.buf.is_empty() {
             out.push(ActorId::EditorRecv);
         }
         if !self.client_pump_done
@@ -459,12 +504,16 @@ impl SimState {
         if self.watchdog.alive && (!self.backend_stdin.is_empty() || self.backend_stdin_eof) {
             out.push(ActorId::Watchdog);
         }
-        if (!self.in_setup || self.cfg.manual_server_req_reply)
+        let active_server_req = (!self.in_setup || self.cfg.manual_server_req_reply)
             && self.watchdog.alive
             && self.watchdog.initialized
             && !self.watchdog.shut_down
-            && !self.watchdog.pending_server_reqs.is_empty()
-        {
+            && !self.watchdog.pending_server_reqs.is_empty();
+        let late_post_shutdown_notif = !self.in_setup
+            && self.watchdog.alive
+            && self.watchdog.shut_down
+            && !self.watchdog.pending_post_shutdown_notifs.is_empty();
+        if active_server_req || late_post_shutdown_notif {
             out.push(ActorId::ServerReqEmitter);
         }
         if self.watchdog.alive && !self.watchdog.shut_down {
@@ -551,6 +600,21 @@ impl SimState {
                     desc: "Editor: close stdin".to_string(),
                 }
             }
+            ClientAction::ClosePipes => {
+                self.editor_stdin_closed = true;
+                self.host_to_client.broken = true;
+                self.host_to_client.buf.clear();
+                StepMeta {
+                    actor: ActorId::EditorSend,
+                    accesses: vec![
+                        Access::write(Resource::EditorState),
+                        Access::write(Resource::ClientToHost),
+                        Access::write(Resource::HostToClient),
+                    ],
+                    global: false,
+                    desc: "Editor: close stdin and stdout pipes".to_string(),
+                }
+            }
             ClientAction::Send(msg) => {
                 let method = msg["method"].as_str().unwrap_or("<resp>");
                 if let Some(id) = msg.get("id")
@@ -605,7 +669,7 @@ impl SimState {
     }
 
     fn step_editor_recv(&mut self) -> StepMeta {
-        let body = pop_frame(&mut self.host_to_client).unwrap();
+        let body = pop_frame(&mut self.host_to_client.buf).unwrap();
         let msg: Value = serde_json::from_slice(&body).expect("valid JSON from host");
         let mut accesses = vec![
             Access::write(Resource::HostToClient),
@@ -744,8 +808,10 @@ impl SimState {
 
     fn step_host_loop(&mut self) -> StepMeta {
         let ev = self.events_queue.pop_front().unwrap();
-        let before_client_len = self.host_to_client.len();
+        self.host_to_client.touched = false;
         self.sink.touched = false;
+        let mut read_watchdog = false;
+        let mut read_workers = Vec::new();
 
         let desc = match &ev {
             SimEventKind::Client(body) => {
@@ -761,14 +827,17 @@ impl SimState {
                 {
                     if self.session.is_crashed(uri) {
                         self.sometimes.insert("hover_after_fatal_restarted");
-                    } else if let Some(idx) = uri_index(uri)
-                        && self
+                    } else if let Some(idx) = uri_index(uri) {
+                        read_watchdog = true;
+                        read_workers.push(idx);
+                        if self
                             .watchdog
                             .workers
                             .get(&idx)
                             .is_some_and(|fw| fw.state == WorkerState::Crashed)
-                    {
-                        self.sometimes.insert("hover_crossed_fatal_in_flight");
+                        {
+                            self.sometimes.insert("hover_crossed_fatal_in_flight");
+                        }
                     }
                 }
                 if method == "$/cancelRequest"
@@ -836,6 +905,7 @@ impl SimState {
                     }
                 }
                 if msg.get("method").is_some() && msg.get("id").is_some() {
+                    read_watchdog = true;
                     if self.session.exited() || self.watchdog.shut_down {
                         self.sometimes.insert("server_req_raced_with_shutdown");
                     }
@@ -884,6 +954,7 @@ impl SimState {
         match res {
             Ok(Flow::Continue) => {}
             Ok(Flow::Stop) => {
+                read_watchdog = true;
                 self.host_alive = false;
                 self.host_exit_code = Some(self.watchdog.exit_code.unwrap_or(255));
             }
@@ -901,7 +972,13 @@ impl SimState {
             Access::write(Resource::EventsQueue),
             Access::write(Resource::HostState),
         ];
-        if self.host_to_client.len() != before_client_len {
+        if read_watchdog {
+            accesses.push(Access::read(Resource::WatchdogState));
+        }
+        for idx in read_workers {
+            accesses.push(Access::read(Resource::Worker(idx)));
+        }
+        if self.host_to_client.touched {
             accesses.push(Access::write(Resource::HostToClient));
         }
         if self.sink.touched {
@@ -1230,6 +1307,7 @@ impl SimState {
                 let id = msg["params"]["id"].clone();
                 let mut found_idx = None;
                 for (&idx, fw) in &mut self.watchdog.workers {
+                    accesses.push(Access::read(Resource::Worker(idx)));
                     if fw.request_data.iter().any(|r| r.id == id) {
                         found_idx = Some(idx);
                         if fw.state == WorkerState::Running {
@@ -1436,10 +1514,21 @@ impl SimState {
     }
 
     fn step_server_req_emitter(&mut self) -> StepMeta {
-        let req = self.watchdog.pending_server_reqs.pop_front().unwrap();
-        let method = req["method"].as_str().unwrap_or("?").to_owned();
-        let id = req["id"].clone();
-        self.watchdog_write(&req);
+        let msg = if self.watchdog.shut_down {
+            self.watchdog
+                .pending_post_shutdown_notifs
+                .pop_front()
+                .unwrap()
+        } else {
+            self.watchdog.pending_server_reqs.pop_front().unwrap()
+        };
+        let method = msg["method"].as_str().unwrap_or("?").to_owned();
+        let desc = if let Some(id) = msg.get("id") {
+            format!("Watchdog -> Host: server req {method}(id={id})")
+        } else {
+            format!("Watchdog -> Host: late server notification {method}")
+        };
+        self.watchdog_write(&msg);
         StepMeta {
             actor: ActorId::ServerReqEmitter,
             accesses: vec![
@@ -1448,7 +1537,7 @@ impl SimState {
                 Access::write(Resource::BackendStdout),
             ],
             global: false,
-            desc: format!("Watchdog -> Host: server req {method}(id={id})"),
+            desc,
         }
     }
 }
@@ -2281,6 +2370,58 @@ fn spec_s7b_exit_vs_watchdog_early_exit(max_preemptions: Option<usize>) -> Spec 
     }
 }
 
+fn spec_s7b_exit_broken_pipe_late_notif(
+    max_preemptions: Option<usize>,
+    allow_watchdog_early_exit: bool,
+) -> Spec {
+    Spec {
+        cfg: SimConfig {
+            setup: vec![
+                ClientAction::Send(msg_init(1, false, false)),
+                ClientAction::WaitResponse(json!(1)),
+                ClientAction::Send(msg_initialized()),
+                ClientAction::Send(msg_shutdown(2)),
+                ClientAction::WaitResponse(json!(2)),
+            ],
+            script: vec![ClientAction::Send(msg_exit()), ClientAction::ClosePipes],
+            post_shutdown_notifs: vec![json!({
+                "jsonrpc": "2.0",
+                "method": "textDocument/publishDiagnostics",
+                "params": {"uri": URI_A, "diagnostics": []}
+            })],
+            allow_watchdog_early_exit,
+            ..Default::default()
+        },
+        always: Box::new(standard_always),
+        at_quiescence: Box::new(|s: &SimState| {
+            if s.host_alive {
+                return Err("host did not terminate".to_string());
+            }
+            if s.session.exited() && s.watchdog.exit_code == Some(0) {
+                if s.host_exit_code != Some(0) {
+                    return Err(format!(
+                        "exit + client broken pipe + late server notification failed: got exit {:?}",
+                        s.host_exit_code
+                    ));
+                }
+                if s.editor_notifications
+                    .iter()
+                    .any(|n| n["method"] == "window/showMessage")
+                {
+                    return Err(
+                        "bogus window/showMessage emitted after client sent exit".to_string()
+                    );
+                }
+            }
+            Ok(())
+        }),
+        required_sometimes: vec![],
+        max_preemptions,
+        max_runs: 100_000,
+        stop_on_first_violation: true,
+    }
+}
+
 #[cfg(not(debug_assertions))]
 fn spec_s8_multifile_scaling(max_preemptions: Option<usize>) -> Spec {
     Spec {
@@ -2555,12 +2696,33 @@ fn dst_s7a_watchdog_crash_pending() {
 #[test]
 fn dst_s7b_exit_vs_watchdog_early_exit() {
     let spec_b1 = spec_s7b_exit_vs_watchdog_early_exit(Some(1));
-    let (full, dpor) = assert_full_matches_sleep_sets("S7b_exit_vs_early_exit(bound=1)", &spec_b1);
-    assert!(full.violation.is_none(), "{:?}", full.violation);
-    assert!(dpor.violation.is_none(), "{:?}", dpor.violation);
+    let (full_b1, dpor_b1) =
+        assert_full_matches_sleep_sets("S7b_exit_vs_early_exit(bound=1)", &spec_b1);
+    assert!(full_b1.violation.is_none(), "{:?}", full_b1.violation);
+    assert!(dpor_b1.violation.is_none(), "{:?}", dpor_b1.violation);
 
     let spec_unb = spec_s7b_exit_vs_watchdog_early_exit(None);
     assert_sleep_sets_complete("S7b_exit_vs_early_exit(unbounded)", &spec_unb);
+
+    let spec_pipe_early_b1 = spec_s7b_exit_broken_pipe_late_notif(Some(1), true);
+    let (full_pe, dpor_pe) = assert_full_matches_sleep_sets(
+        "S7b_exit_broken_pipe_early_exit(bound=1)",
+        &spec_pipe_early_b1,
+    );
+    assert!(full_pe.violation.is_none());
+    assert!(dpor_pe.violation.is_none());
+
+    let spec_pipe_early_unb = spec_s7b_exit_broken_pipe_late_notif(None, true);
+    assert_sleep_sets_complete(
+        "S7b_exit_broken_pipe_early_exit(unbounded)",
+        &spec_pipe_early_unb,
+    );
+
+    let spec_pipe = spec_s7b_exit_broken_pipe_late_notif(None, false);
+    let (full_pipe, dpor_pipe) =
+        assert_full_matches_sleep_sets("S7b_exit_broken_pipe_late_notif(unbounded)", &spec_pipe);
+    assert!(full_pipe.violation.is_none(), "{:?}", full_pipe.violation);
+    assert!(dpor_pipe.violation.is_none(), "{:?}", dpor_pipe.violation);
 }
 
 #[test]

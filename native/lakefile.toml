@@ -17,3 +17,6 @@ supportInterpreter = true
 
 [[lean_lib]]
 name = "LeansailCompletion"
+
+[[lean_lib]]
+name = "LeansailHighlight"

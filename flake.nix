@@ -3,16 +3,16 @@
 
   inputs = {
     leankeel = {
-      url = "github:conao3/rust-leankeel/a5815bf6a1432902444e14514e26b9421ea0a1f0";
+      url = "github:conao3/rust-leankeel";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.leanfran.follows = "leanfran";
     };
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     flake-parts.url = "github:hercules-ci/flake-parts";
     treefmt-nix.url = "github:numtide/treefmt-nix";
-    leanfran.url = "github:conao3/lean-leanfran/a59b4f483e1bf7053f8391d978d5236a841c6939";
+    leanfran.url = "github:conao3/lean-leanfran";
     leanfran.inputs.nixpkgs.follows = "nixpkgs";
-    touchstone.url = "github:conao3/rust-lsp-touchstone/a061479ac556770b4063644fb1f10f15e12af089";
+    touchstone.url = "github:conao3/rust-lsp-touchstone";
     touchstone.inputs.nixpkgs.follows = "nixpkgs";
   };
 

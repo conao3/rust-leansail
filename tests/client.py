@@ -6,6 +6,14 @@ import signal
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+
+
+def concurrently(*sessions):
+    """Run sessions that share no state and return their results in order."""
+    with ThreadPoolExecutor(len(sessions)) as pool:
+        futures = [pool.submit(session) for session in sessions]
+        return [future.result() for future in futures]
 
 
 def lean_binary():
@@ -137,6 +145,17 @@ class Client:
         response = self.response(self.start(method, params))
         assert "error" not in response, (method, response)
         return response.get("result")
+
+    def request_all(self, method, items, window=32):
+        """Send one request per item, keeping a bounded number in flight."""
+        results = []
+        for first in range(0, len(items), window):
+            ids = [self.start(method, item) for item in items[first : first + window]]
+            for request_id in ids:
+                response = self.response(request_id)
+                assert "error" not in response, (method, response)
+                results.append(response.get("result"))
+        return results
 
     def drain(self, seconds=0.2):
         deadline = time.monotonic() + seconds

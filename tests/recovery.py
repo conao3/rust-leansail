@@ -1,4 +1,5 @@
 import argparse
+import functools
 import json
 import os
 import signal
@@ -7,7 +8,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from client import Client, lean_binary
+from client import Client, concurrently, lean_binary
 from conformance import (
     DOCUMENT,
     ROOT,
@@ -288,32 +289,33 @@ def main():
                 )
         if args.upstream_only:
             return
-        for name, test in [("worker", worker_recovery), ("watchdog", watchdog_failure)]:
-            for pending in [False, True]:
-                label = name + ("_pending" if pending else "_idle")
-                with Client([str(ROOT / "tests/command"), "--server"]) as client:
-                    try:
-                        report[label] = test(client, pending)
-                    finally:
-                        (args.output.parent / f"{label}.json").write_text(
-                            json.dumps(client.transcript, ensure_ascii=False, indent=2)
-                            + "\n"
-                        )
-        with (
-            tempfile.TemporaryDirectory() as directory,
-            Client(
-                [str(ROOT / "tests/command"), "--server"],
+
+        def scenario(label, run, env=None):
+            with Client([str(ROOT / "tests/command"), "--server"], env=env) as client:
+                try:
+                    report[label] = run(client)
+                finally:
+                    (args.output.parent / f"{label}.json").write_text(
+                        json.dumps(client.transcript, ensure_ascii=False, indent=2)
+                        + "\n"
+                    )
+
+        def failures(pending):
+            suffix = "pending" if pending else "idle"
+            for name, test in [
+                ("worker", worker_recovery),
+                ("watchdog", watchdog_failure),
+            ]:
+                scenario(f"{name}_{suffix}", functools.partial(test, pending=pending))
+
+        concurrently(lambda: failures(False), lambda: failures(True))
+        # The race stops and resumes the host around a deadline, so it runs alone.
+        with tempfile.TemporaryDirectory() as directory:
+            scenario(
+                "worker_inflight_race",
+                lambda client: worker_inflight_race(client, Path(directory)),
                 env=dict(os.environ, LEANSAIL_TRACE=str(Path(directory) / "trace")),
-            ) as client,
-        ):
-            try:
-                report["worker_inflight_race"] = worker_inflight_race(
-                    client, Path(directory)
-                )
-            finally:
-                (args.output.parent / "worker_inflight_race.json").write_text(
-                    json.dumps(client.transcript, ensure_ascii=False, indent=2) + "\n"
-                )
+            )
     finally:
         args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
     print(

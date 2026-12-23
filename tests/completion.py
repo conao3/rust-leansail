@@ -2,7 +2,7 @@ import json
 import os
 from pathlib import Path
 
-from client import Client, lean_binary
+from client import Client, concurrently, lean_binary
 from conformance import finish, initialize
 from mathlib import ROOT
 
@@ -25,8 +25,8 @@ PARTS = [
     ("#check List.map\n", "List.ma"),
     ("#check Lean.Name.str\n", "Lean.Name."),
     ("end CompletionProbe\nopen CompletionProbe\n#check probeInner\n", "probeI"),
-    ("open Nat hiding succ\n#check succ\n", "suc"),
-    ("open Nat (succ)\n#check succ\n", "suc"),
+    ("open Nat hiding succ\n#check succ\n", "succ"),
+    ("open Nat (succ)\n#check succ\n", "succ"),
     ("namespace CompletionProbe.Inner\n#check probeInner\n", "probeI"),
     (
         "end CompletionProbe.Inner\n#check CompletionProbe.Inner.probeInner\n",
@@ -79,10 +79,9 @@ def check(command, environment):
                 initial = client.request("textDocument/completion", params)
                 assert initial["items"], (prefix, initial)
                 assert client.request("textDocument/completion", params) == initial
-                resolved = [
-                    client.request("completionItem/resolve", item)
-                    for item in initial["items"]
-                ]
+                resolved = client.request_all(
+                    "completionItem/resolve", initial["items"]
+                )
                 result.append(
                     {"prefix": prefix, "initial": initial, "resolved": resolved}
                 )
@@ -126,8 +125,10 @@ def main():
             "--backend",
             str(ROOT / "native/.lake/build/bin/leansail-backend"),
         ]
-    upstream = check([lean_binary(), "--server"], environment)
-    leansail = check(candidate, environment)
+    upstream, leansail = concurrently(
+        lambda: check([lean_binary(), "--server"], environment),
+        lambda: check(candidate, environment),
+    )
     assert upstream == leansail
     (ROOT / "target/completion.json").write_text(
         json.dumps(

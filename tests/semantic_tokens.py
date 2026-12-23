@@ -2,7 +2,7 @@ import json
 import os
 from pathlib import Path
 
-from client import Client, lean_binary
+from client import Client, concurrently, lean_binary
 from conformance import finish, initialize
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -92,11 +92,13 @@ def main():
     backend = ROOT / "native/.lake/build/bin/leansail-backend"
     environment = dict(os.environ)
     environment.pop("LEAN_WORKER_PATH", None)
-    upstream = check([lean_binary(), "--server"], environment)
     command = [str(binary), "server", "run-server"]
     if "LEANSAIL_TEST_BINARY" not in os.environ:
         command.extend(["--backend", str(backend)])
-    leansail = check(command, environment)
+    upstream, leansail = concurrently(
+        lambda: check([lean_binary(), "--server"], environment),
+        lambda: check(command, environment),
+    )
     for key in ["original", "edited", "complete"]:
         assert upstream[key] == leansail[key], key
     output = ROOT / "target/semantic-tokens.json"

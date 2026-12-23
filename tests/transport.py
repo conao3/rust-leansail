@@ -110,7 +110,8 @@ def backend():
         return
     elif case == "queue-overflow":
         assert receive(source)["method"] == "initialized"
-        time.sleep(10)
+        # Outlive the client's writes; the host kills this process on overflow.
+        time.sleep(60)
     else:
         source.read()
         if case == "timeout-stdout-closed":

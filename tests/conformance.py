@@ -6,7 +6,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from client import Client, lean_binary
+from client import Client, concurrently, lean_binary
 
 ROOT = Path(__file__).resolve().parent.parent
 URI = (ROOT / "Protocol.lean").as_uri()
@@ -542,11 +542,11 @@ def main():
                         + "\n"
                     )
             return
-        sessions = []
-        for label, command in [("baseline", baseline), ("candidate", candidate)]:
+
+        def compared(label, command):
             with Client(command, env=env) as client:
                 try:
-                    sessions.append(protocol_session(client))
+                    results = protocol_session(client)
                 finally:
                     (args.output.parent / f"{label}-protocol.json").write_text(
                         json.dumps(client.transcript, ensure_ascii=False, indent=2)
@@ -562,7 +562,13 @@ def main():
                         json.dumps(client.transcript, ensure_ascii=False, indent=2)
                         + "\n"
                     )
-        baseline_results, candidate_results = sessions
+            return results
+
+        baseline_results, candidate_results, _ = concurrently(
+            lambda: compared("baseline", baseline),
+            lambda: compared("candidate", candidate),
+            lambda: protocol_boundary_defenses(candidate, env),
+        )
         for method in baseline_results:
             assert baseline_results[method] == candidate_results[method], (
                 method,
@@ -585,7 +591,6 @@ def main():
             {**entry, "status": "一致", "result": candidate_results[entry["method"]]}
             for entry in inventory
         ]
-        protocol_boundary_defenses(candidate, env)
         report["matched"] = len(inventory)
         report["excluded"] = []
         report["comparison_rules"] = [

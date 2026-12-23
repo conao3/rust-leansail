@@ -248,6 +248,8 @@ pub(super) fn dfs(
     }
 
     let mut any_explored = false;
+    let last_choice = enabled.len() - 1;
+    let mut state = Some(state);
     for (choice_idx, &actor) in enabled.iter().enumerate() {
         if !report.complete || (spec.stop_on_first_violation && report.violation.is_some()) {
             return;
@@ -263,7 +265,12 @@ pub(super) fn dfs(
         }
 
         any_explored = true;
-        let mut next_state = state.clone();
+        let mut next_state = if choice_idx == last_choice {
+            state.take()
+        } else {
+            state.clone()
+        }
+        .expect("only the last choice consumes the state");
         let meta = next_state.step(actor);
 
         let next_sleep = if mode == SearchMode::SleepSets {

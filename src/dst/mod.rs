@@ -4,6 +4,7 @@ mod watchdog;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::Cursor;
+use std::rc::Rc;
 use std::time::Instant;
 
 use serde_json::{Value, json};
@@ -191,14 +192,15 @@ impl Default for SimConfig {
 
 #[derive(Clone)]
 struct SimState {
-    cfg: SimConfig,
-    script: Vec<ClientAction>,
+    // Exploration clones the state at every branch, so immutable data is shared.
+    cfg: Rc<SimConfig>,
+    script: Rc<[ClientAction]>,
     script_pc: usize,
     editor_stdin_closed: bool,
     editor_sent_requests: BTreeMap<String, (Option<String>, u64)>,
-    editor_responses: BTreeMap<String, Vec<Value>>,
-    editor_notifications: Vec<Value>,
-    editor_server_requests: Vec<Value>,
+    editor_responses: BTreeMap<String, Vec<Rc<Value>>>,
+    editor_notifications: Vec<Rc<Value>>,
+    editor_server_requests: Vec<Rc<Value>>,
     editor_fatal_seen: BTreeSet<String>,
     editor_doc_revisions: BTreeMap<String, u64>,
     editor_cancelled_ids: BTreeSet<String>,
@@ -241,8 +243,8 @@ struct SimState {
 
 impl SimState {
     fn new(cfg: SimConfig) -> Self {
-        let setup = cfg.setup.clone();
-        let script = cfg.script.clone();
+        let setup = cfg.setup.clone().into();
+        let script = cfg.script.clone().into();
         let watchdog = WatchdogSim::new(
             cfg.server_reqs.clone(),
             cfg.post_shutdown_notifs.clone(),
@@ -251,7 +253,7 @@ impl SimState {
         let worker_crashes_left = cfg.max_worker_crashes;
         let watchdog_crashes_left = cfg.max_watchdog_crashes;
         let mut s = Self {
-            cfg,
+            cfg: Rc::new(cfg),
             script: setup,
             script_pc: 0,
             editor_stdin_closed: false,
@@ -536,7 +538,7 @@ impl SimState {
 
     fn step_editor_recv(&mut self) -> StepMeta {
         let body = pop_frame(&mut self.host_to_client.buf).unwrap();
-        let msg: Value = serde_json::from_slice(&body).expect("valid JSON from host");
+        let msg: Rc<Value> = Rc::new(serde_json::from_slice(&body).expect("valid JSON from host"));
         let mut accesses = vec![
             Access::write(Resource::HostToClient),
             Access::write(Resource::EditorState),

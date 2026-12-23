@@ -46,7 +46,8 @@ fn active_phase_quiescence(expected_req_ids: Vec<Value>) -> Invariant {
             ClientAction::WaitResponse(json!(99)),
             ClientAction::Send(msg_exit()),
             ClientAction::CloseStdin,
-        ];
+        ]
+        .into();
         teardown.script_pc = 0;
         teardown.run_to_quiescence_deterministic();
         if teardown.host_alive || teardown.host_exit_code != Some(0) {
@@ -624,14 +625,15 @@ fn dst_s5_reopen_same_version_vs_stale_fatal() {
     init.script = vec![
         ClientAction::Send(msg_did_close(URI_A)),
         ClientAction::Send(msg_did_open(URI_A, 1)),
-    ];
+    ]
+    .into();
     init.script_pc = 0;
     for _ in 0..2 {
         init.step(ActorId::EditorSend);
     }
 
     let spec = Spec {
-        cfg: init.cfg.clone(),
+        cfg: (*init.cfg).clone(),
         always: Box::new(standard_always),
         at_quiescence: Box::new(|s: &SimState| {
             let mut followup = s.clone();
@@ -643,7 +645,8 @@ fn dst_s5_reopen_same_version_vs_stale_fatal() {
                 ClientAction::WaitResponse(json!(99)),
                 ClientAction::Send(msg_exit()),
                 ClientAction::CloseStdin,
-            ];
+            ]
+            .into();
             followup.script_pc = 0;
             followup.run_to_quiescence_deterministic();
             if !followup.session.pending_ids().is_empty() {

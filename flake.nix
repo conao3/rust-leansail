@@ -14,6 +14,7 @@
     leanfran.inputs.nixpkgs.follows = "nixpkgs";
     touchstone.url = "github:conao3/rust-lsp-touchstone";
     touchstone.inputs.nixpkgs.follows = "nixpkgs";
+    crane.url = "github:ipetkov/crane";
   };
 
   outputs =
@@ -30,7 +31,15 @@
           backend = pkgs.stdenv.mkDerivation {
             pname = "leansail-backend";
             version = "0.1.1";
-            src = ./native;
+            src = pkgs.lib.fileset.toSource {
+              root = ./native;
+              fileset = pkgs.lib.fileset.unions [
+                (pkgs.lib.fileset.fileFilter (file: file.hasExt "lean") ./native)
+                ./native/lakefile.toml
+                ./native/lake-manifest.json
+                ./native/lean-toolchain
+              ];
+            };
             nativeBuildInputs = [ pkgs.lean4 ];
             buildPhase = ''
               lake build
@@ -41,7 +50,8 @@
               ln -s ${pkgs.lean4}/src/lean $out/src/lean
             '';
           };
-          host = pkgs.rustPlatform.buildRustPackage {
+          craneLib = inputs.crane.mkLib pkgs;
+          hostArgs = {
             pname = "leansail";
             version = "0.1.1";
             src = pkgs.lib.fileset.toSource {
@@ -49,28 +59,31 @@
               fileset = pkgs.lib.fileset.unions [
                 ./Cargo.toml
                 ./Cargo.lock
-                ./LICENSE
-                ./NOTICE
-                ./README.md
                 ./build.rs
                 ./leanfran.manifest.json
                 ./.leanfran/rust/cache
                 ./src
               ];
             };
-            cargoLock.lockFile = ./Cargo.lock;
-            nativeBuildInputs = [ pkgs.makeWrapper ];
-            postInstall = ''
-              wrapProgram $out/bin/leansail \
-                --set LEANSAIL_BACKEND ${backend}/bin/leansail-backend \
-                --set LEAN_SYSROOT ${pkgs.lean4}
-            '';
-            meta = {
-              mainProgram = "leansail";
-              license = pkgs.lib.licenses.asl20;
-              platforms = pkgs.lib.platforms.unix;
-            };
+            strictDeps = true;
           };
+          host = craneLib.buildPackage (
+            hostArgs
+            // {
+              cargoArtifacts = craneLib.buildDepsOnly hostArgs;
+              nativeBuildInputs = [ pkgs.makeWrapper ];
+              postInstall = ''
+                wrapProgram $out/bin/leansail \
+                  --set LEANSAIL_BACKEND ${backend}/bin/leansail-backend \
+                  --set LEAN_SYSROOT ${pkgs.lean4}
+              '';
+              meta = {
+                mainProgram = "leansail";
+                license = pkgs.lib.licenses.asl20;
+                platforms = pkgs.lib.platforms.unix;
+              };
+            }
+          );
         in
         {
           packages.default = host;

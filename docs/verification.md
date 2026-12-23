@@ -13,11 +13,15 @@ Leansail checks its behavior against upstream `lean --server` from the same Lean
 | `nix develop --command make audit` | The audit of the leanfran theorems with leanassay, on the developer's machine after a change to a generated function or a theorem |
 | `nix build` | The packaged binary with its bundled backend |
 
-CI runs `make check`, `nix build` and `make check-protocol`. Since `make check` includes `make check-editors`, CI also runs the real editor checks.
+CI runs `make check`, `nix build` and `make check-protocol`. Since `make check` includes the checks of `make check-editors`, CI also runs the real editor checks. It caches the Nix store paths built from source (`.github/scripts/nix-cache.sh`) and the stamps of the audit modules that passed.
 
 ## What `make check` runs
 
-`make check` isolates `LEANSAIL_INDEX_CACHE_DIR` to `target/test-index-cache`, builds the native backend and the Rust host, and runs:
+`make check` builds the native backend and the Rust host and runs the checks below. After the freshness, format and lint checks and the Lean build, it runs `CONCURRENT_CHECKS` with `CHECK_JOBS` jobs (default: 4), then `DEADLINE_CHECKS` one at a time. Each `test-<name>` target runs one check on an existing build and sets `LEANSAIL_INDEX_CACHE_DIR` to its own directory in `target/test-index-cache`.
+
+The leankeel check of `audit/Audit` elaborates every mutant. Its result depends only on `audit/`, `lean/`, `leankeel.toml` and the flake, so `target/leankeel-audit` keeps a stamp for each module that passed, named after the hash of those files. A module runs again when any of them changes.
+
+The checks are:
 
 - generated-code freshness checks on `lean/` and `.leanfran/rust/cache/` (`git diff --exit-code` and untracked file checks)
 - format and lint checks (`nix fmt -- --ci`, `ruff check tests`, `ruff format --check tests`, and `cargo clippy --all-targets -- -D warnings`)
@@ -29,7 +33,7 @@ CI runs `make check`, `nix build` and `make check-protocol`. Since `make check` 
 - transport, framing, and lifecycle boundary checks (`tests/transport.py`) and multi-megabyte / 64 MiB frame-limit checks (`tests/large_frames.py`)
 - regression checks for the existing 11 request kinds, plus edits, UTF-16, multiple files, and lifecycle termination (`tests/baseline.py`)
 - semantic tokens checks: repeated requests on the same version, edits, reopening, UTF-16, and the transition from partial responses to completion, all compared against upstream (`tests/semantic_tokens.py`)
-- `make check-acceptance` (`tests/conformance.py` and `tests/recovery.py`) and `make check-editors` (`tests/editors.py`)
+- the checks of `make check-acceptance` (`tests/conformance.py` and `tests/recovery.py`) and `make check-editors` (`tests/editors.py`)
 
 ## Upstream protocol comparison
 

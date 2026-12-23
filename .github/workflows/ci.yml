@@ -19,6 +19,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: cachix/install-nix-action@v32.1.1
+      - uses: actions/cache@v6.1.0
+        id: nix-cache
+        with:
+          path: ~/.cache/leansail-nix
+          key: nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'Cargo.toml', 'Cargo.lock', '.github/scripts/nix-cache.sh') }}
+      - if: steps.nix-cache.outputs.cache-hit == 'true'
+        run: .github/scripts/nix-cache.sh restore ~/.cache/leansail-nix
+      - uses: actions/cache@v6.1.0
+        with:
+          path: target/leankeel-audit
+          key: leankeel-audit-${{ hashFiles('audit/**', 'lean/**', 'leankeel.toml', 'flake.nix', 'flake.lock') }}
       - run: nix develop --command make check
       - run: nix build
       - run: nix develop --command make check-protocol
+      - if: steps.nix-cache.outputs.cache-hit != 'true'
+        run: .github/scripts/nix-cache.sh save ~/.cache/leansail-nix .#devShells.x86_64-linux.default .#default.cargoArtifacts

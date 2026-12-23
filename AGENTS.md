@@ -115,6 +115,9 @@ proof of equivalence.
   six deny rules in `leankeel.toml`. The policy in `native/leankeel.toml`
   allows unsafe declarations for `native/Main.lean` and `native/LeansailIndex.lean`,
   which define the backend entry point and compacted-region index loader.
+  Set `CHECK_JOBS` to change how many checks run concurrently (default: 4). Add a
+  check to `CONCURRENT_CHECKS` in the `Makefile`, or to `DEADLINE_CHECKS` when it
+  fails on a busy machine because of a short deadline.
 - `nix build`: build the packaged host and native backend.
 - `nix develop --command make check-protocol`: check a real LSP session with lsp-touchstone.
 

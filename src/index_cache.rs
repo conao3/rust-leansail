@@ -2,6 +2,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -107,15 +108,19 @@ fn is_secure_entry(path: &Path, expect_dir: bool) -> io::Result<bool> {
 fn ensure_secure_dir(path: &Path) -> io::Result<()> {
     create_secure_dir_all(path)?;
     if !is_secure_entry(path, true)? {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            format!(
-                "index cache directory '{}' must be owned by current user, not a symlink, and mode 0700",
-                path.display()
-            ),
-        ));
+        return Err(insecure_directory(path));
     }
     Ok(())
+}
+
+fn insecure_directory(path: &Path) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        format!(
+            "index cache directory '{}' must be owned by current user, not a symlink, and mode 0700",
+            path.display()
+        ),
+    )
 }
 
 fn write_secure_atomic(directory: &Path, target: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -153,6 +158,90 @@ fn check_parent_guard(expected_parent_pid: Option<u32>) -> io::Result<bool> {
     Ok(true)
 }
 
+const DEFAULT_GENERATIONS: usize = 3;
+
+fn generation_limit(value: Option<std::ffi::OsString>) -> usize {
+    let Some(value) = value.filter(|value| !value.is_empty()) else {
+        return DEFAULT_GENERATIONS;
+    };
+    match value.to_str().and_then(|value| value.parse().ok()) {
+        Some(limit) if limit > 0 => limit,
+        _ => {
+            eprintln!(
+                "leansail: LEANSAIL_INDEX_CACHE_GENERATIONS must be a positive integer, using {DEFAULT_GENERATIONS}"
+            );
+            DEFAULT_GENERATIONS
+        }
+    }
+}
+
+/// Returns when a generation was saved if it belongs to `working_directory`.
+fn generation_time(directory: &Path, working_directory: &Value) -> io::Result<Option<SystemTime>> {
+    let metadata = directory.join("metadata.json");
+    if !is_secure_entry(directory, true)? || !is_secure_entry(&metadata, false)? {
+        return Ok(None);
+    }
+    let stored: Value = serde_json::from_slice(&fs::read(&metadata)?)?;
+    let name = directory.file_name().and_then(|name| name.to_str());
+    if stored["key"].as_str() != name || stored["working_directory"] != *working_directory {
+        return Ok(None);
+    }
+    Ok(Some(fs::symlink_metadata(&metadata)?.modified()?))
+}
+
+fn remove_generation(directory: &Path) -> io::Result<()> {
+    // Without its metadata, a partly removed generation is a cache miss.
+    fs::remove_file(directory.join("metadata.json"))?;
+    match fs::remove_file(directory.join("snapshot.bin")) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    fs::remove_dir(directory)
+}
+
+/// Keeps the generation `key` and the newest others of the same working directory.
+fn prune_generations(
+    root: &Path,
+    key: &str,
+    working_directory: &Value,
+    limit: usize,
+) -> io::Result<()> {
+    let mut generations = Vec::new();
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let is_key = name.to_str().is_some_and(|name| {
+            name != key && name.len() == 64 && name.bytes().all(|byte| byte.is_ascii_hexdigit())
+        });
+        if is_key && let Ok(Some(time)) = generation_time(&entry.path(), working_directory) {
+            generations.push((time, entry.path()));
+        }
+    }
+    generations.sort();
+    generations.reverse();
+    for (_, directory) in generations.iter().skip(limit - 1) {
+        if let Err(error) = remove_generation(directory) {
+            eprintln!(
+                "leansail: failed to remove index cache generation {}: {error}",
+                directory.display()
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Commits from concurrent sessions take turns so that pruning never sees a partial one.
+fn lock_commits(root: &Path) -> io::Result<File> {
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(root.join("commit.lock"))?;
+    file.lock()?;
+    Ok(file)
+}
+
 struct TempCleanup<'a>(Option<&'a Path>);
 
 impl Drop for TempCleanup<'_> {
@@ -168,11 +257,7 @@ pub fn run(options: Options) -> io::Result<i32> {
     if !check_parent_guard(options.parent_pid)? {
         return Ok(1);
     }
-    let root = resolve_cache_root(
-        std::env::var_os("LEANSAIL_INDEX_CACHE_DIR"),
-        std::env::var_os("XDG_CACHE_HOME"),
-        std::env::var_os("HOME"),
-    )?;
+    let root = cache_root()?;
     if options.prepare_temp {
         ensure_secure_dir(&root)?;
         let owner_pid = options.parent_pid.unwrap_or_else(std::process::id);
@@ -233,6 +318,7 @@ pub fn run(options: Options) -> io::Result<i32> {
             return Ok(0);
         }
         ensure_secure_dir(&root)?;
+        let _lock = lock_commits(&root)?;
         ensure_secure_dir(&directory)?;
         let payload_sha256 = if let Some(source) = options.payload.as_deref() {
             let meta = fs::symlink_metadata(source)?;
@@ -268,8 +354,13 @@ pub fn run(options: Options) -> io::Result<i32> {
             "version": 1,
             "toolchain": toolchain,
             "payload_sha256": payload_sha256,
+            "working_directory": identity["working_directory"],
         });
         write_secure_atomic(&directory, &metadata, &serde_json::to_vec(&value)?)?;
+        let limit = generation_limit(std::env::var_os("LEANSAIL_INDEX_CACHE_GENERATIONS"));
+        if let Err(error) = prune_generations(&root, &key, &identity["working_directory"], limit) {
+            eprintln!("leansail: failed to prune the index cache: {error}");
+        }
         println!(
             "{}",
             json!({"path":payload, "key":key, "valid":true, "files":files.len()})
@@ -337,6 +428,27 @@ fn non_empty_path(value: Option<std::ffi::OsString>) -> Option<PathBuf> {
     value.filter(|entry| !entry.is_empty()).map(PathBuf::from)
 }
 
+fn cache_root() -> io::Result<PathBuf> {
+    resolve_cache_root(
+        std::env::var_os("LEANSAIL_INDEX_CACHE_DIR"),
+        std::env::var_os("XDG_CACHE_HOME"),
+        std::env::var_os("HOME"),
+    )
+}
+
+/// Describes the cache directory, or fails when lookups would reject it.
+pub fn check_root() -> io::Result<String> {
+    let root = cache_root()?;
+    if fs::symlink_metadata(&root).is_err_and(|error| error.kind() == io::ErrorKind::NotFound) {
+        return Ok(format!("{} (created on first use)", root.display()));
+    }
+    if is_secure_entry(&root, true)? {
+        Ok(root.display().to_string())
+    } else {
+        Err(insecure_directory(&root))
+    }
+}
+
 fn resolve_cache_root(
     explicit: Option<std::ffi::OsString>,
     xdg_cache_home: Option<std::ffi::OsString>,
@@ -355,6 +467,21 @@ fn resolve_cache_root(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generation_limit_is_a_positive_integer() {
+        for (value, expected) in [
+            (None, DEFAULT_GENERATIONS),
+            (Some(""), DEFAULT_GENERATIONS),
+            (Some("0"), DEFAULT_GENERATIONS),
+            (Some("-1"), DEFAULT_GENERATIONS),
+            (Some("many"), DEFAULT_GENERATIONS),
+            (Some("1"), 1),
+            (Some("12"), 12),
+        ] {
+            assert_eq!(generation_limit(value.map(Into::into)), expected);
+        }
+    }
 
     #[test]
     fn cache_root_follows_xdg_base_directory_rules() {

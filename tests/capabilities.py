@@ -160,7 +160,7 @@ def main():
         session(case, capabilities, forwarded)
     if prefix := pid1_prefix():
         session("missing", {}, [], prefix=prefix)
-    print("capability 交渉と backend への代理応答: 5 ケース成功")
+    print("Capability negotiation and host replies to the backend passed in 5 cases")
 
 
 if __name__ == "__main__":

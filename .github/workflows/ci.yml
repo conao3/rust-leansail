@@ -4,6 +4,7 @@ on:
   push:
     branches: [master]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -13,6 +14,16 @@ permissions:
   contents: read
 
 jobs:
+  darwin:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: cachix/install-nix-action@v32.1.1
+      # The package build also runs the Rust tests.
+      - run: nix build
+      - run: result/bin/leansail doctor
+
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -31,6 +42,7 @@ jobs:
           path: target/leankeel-audit
           key: leankeel-audit-${{ hashFiles('audit/**', 'lean/**', 'leankeel.toml', 'flake.nix', 'flake.lock') }}
       - run: nix develop --command make check
+      - run: nix develop --command make audit
       - run: nix build
       - run: nix develop --command make check-protocol
       - if: steps.nix-cache.outputs.cache-hit != 'true'

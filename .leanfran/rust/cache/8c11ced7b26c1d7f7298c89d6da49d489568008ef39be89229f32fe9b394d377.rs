@@ -14,6 +14,49 @@ use rt::Obj;
     unused_unsafe,
     clippy::all
 )]
+pub(crate) unsafe fn l_model_requestError(mut x_1: u8, mut x_2: u8) -> u8 {
+    let mut __frame = rt::PanicFrame::new();
+    let mut x_3: u8 = 0;
+    let mut x_4: u8 = 0;
+    let mut x_5: u8 = 0;
+    let mut x_6: u8 = 0;
+    let mut x_7: u8 = 0;
+    match x_2 as u32 {
+        0 => {
+            x_3 = 1u8;
+            return x_3;
+        }
+        _ => match x_1 as u32 {
+            0 => {
+                x_4 = 0u8;
+                return x_4;
+            }
+            1 => {
+                x_5 = 0u8;
+                return x_5;
+            }
+            2 => {
+                x_6 = 0u8;
+                return x_6;
+            }
+            _ => {
+                x_7 = 1u8;
+                return x_7;
+            }
+        },
+    }
+}
+
+#[allow(
+    dead_code,
+    non_snake_case,
+    unused_mut,
+    unused_assignments,
+    unused_variables,
+    unreachable_code,
+    unused_unsafe,
+    clippy::all
+)]
 pub(crate) unsafe fn l_model_transition(mut x_1: u8, mut x_2: u8) -> Obj {
     let mut __frame = rt::PanicFrame::new();
     let mut x_4: Obj = rt::lean_box(0);
@@ -408,6 +451,111 @@ pub(crate) unsafe fn l_model_transition___closed__6() -> Obj {
     CELL.with(|c| *c.get_or_init(|| v))
 }
 
+#[allow(
+    dead_code,
+    non_snake_case,
+    unused_mut,
+    unused_assignments,
+    unused_variables,
+    unreachable_code,
+    unused_unsafe,
+    clippy::all
+)]
+pub(crate) unsafe fn l_model_notificationAccepted(mut x_1: u8) -> u8 {
+    let mut __frame = rt::PanicFrame::new();
+    let mut x_2: u8 = 0;
+    let mut x_3: u8 = 0;
+    match x_1 as u32 {
+        3 => {
+            x_2 = 1u8;
+            return x_2;
+        }
+        _ => {
+            x_3 = 0u8;
+            return x_3;
+        }
+    }
+}
+
+#[allow(
+    dead_code,
+    non_snake_case,
+    unused_mut,
+    unused_assignments,
+    unused_variables,
+    unreachable_code,
+    unused_unsafe,
+    clippy::all
+)]
+pub(crate) unsafe fn l_model_responseEvent(mut x_1: u8, mut x_2: u8) -> u8 {
+    let mut __frame = rt::PanicFrame::new();
+    let mut x_3: u8 = 0;
+    let mut x_4: u8 = 0;
+    let mut x_5: u8 = 0;
+    let mut x_6: u8 = 0;
+    match x_1 as u32 {
+        0 => match x_2 as u32 {
+            0 => {
+                x_3 = 7u8;
+                return x_3;
+            }
+            1 => {
+                x_4 = 6u8;
+                return x_4;
+            }
+            _ => rt::lean_internal_panic_unreachable(),
+        },
+        1 => match x_2 as u32 {
+            0 => {
+                x_5 = 2u8;
+                return x_5;
+            }
+            1 => {
+                x_6 = 1u8;
+                return x_6;
+            }
+            _ => rt::lean_internal_panic_unreachable(),
+        },
+        _ => rt::lean_internal_panic_unreachable(),
+    }
+}
+
+#[allow(
+    dead_code,
+    non_snake_case,
+    unused_mut,
+    unused_assignments,
+    unused_variables,
+    unreachable_code,
+    unused_unsafe,
+    clippy::all
+)]
+pub(crate) unsafe fn l_model_clientResponseAccepted(mut x_1: u8) -> u8 {
+    let mut __frame = rt::PanicFrame::new();
+    let mut x_2: u8 = 0;
+    let mut x_3: u8 = 0;
+    let mut x_4: u8 = 0;
+    let mut x_5: u8 = 0;
+    match x_1 as u32 {
+        3 => {
+            x_2 = 1u8;
+            return x_2;
+        }
+        4 => {
+            x_3 = 1u8;
+            return x_3;
+        }
+        5 => {
+            x_4 = 1u8;
+            return x_4;
+        }
+        _ => {
+            x_5 = 0u8;
+            return x_5;
+        }
+    }
+}
+
 #[doc = "Lean type `model.Phase` (module `LeanRustGen.Embed.leansail.h4e5f5bdef4111231.model`)."]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Phase {
@@ -514,6 +662,59 @@ unsafe impl rt::IntoLean<Event> for Event {
     }
 }
 
+#[doc = "Lean type `model.RequestError` (module `LeanRustGen.Embed.leansail.h4e5f5bdef4111231.model`)."]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RequestError {
+    NotInitialized = 0,
+    Invalid = 1,
+}
+impl RequestError {
+    #[doc(hidden)]
+    pub fn from_lean_tag(tag: u32) -> Self {
+        match tag {
+            0 => RequestError::NotInitialized,
+            1 => RequestError::Invalid,
+            _ => unreachable!(),
+        }
+    }
+}
+impl rt::ToLean for RequestError {
+    unsafe fn to_lean(self) -> Obj {
+        rt::lean_box(self as usize)
+    }
+}
+impl rt::FromLean for RequestError {
+    unsafe fn from_lean(o: Obj) -> Self {
+        RequestError::from_lean_tag(rt::lean_unbox(o) as u32)
+    }
+}
+unsafe impl rt::LeanRepr for RequestError {
+    type Value = RequestError;
+    unsafe fn to_obj(value: RequestError) -> Obj {
+        rt::ToLean::to_lean(value)
+    }
+    unsafe fn from_obj(o: Obj) -> RequestError {
+        <RequestError as rt::FromLean>::from_lean(o)
+    }
+}
+unsafe impl rt::IntoLean<RequestError> for RequestError {
+    unsafe fn into_obj(self) -> Obj {
+        rt::ToLean::to_lean(self)
+    }
+}
+
+#[doc = "Lean: `model.requestError : model.Phase → model.Event → model.RequestError` (module `LeanRustGen.Embed.leansail.h4e5f5bdef4111231.model`)."]
+#[::leanfran::exported("model.requestError")]
+pub fn request_error(phase: Phase, event: Event) -> RequestError {
+    unsafe {
+        let mut __frame = rt::PanicFrame::new();
+        let __a0: u8 = (phase) as u8;
+        let __a1: u8 = (event) as u8;
+        let __r: u8 = l_model_requestError(__a0, __a1);
+        RequestError::from_lean_tag((__r) as u32)
+    }
+}
+
 #[doc = "Lean: `model.transition : model.Phase → model.Event → Option model.Phase` (module `LeanRustGen.Embed.leansail.h4e5f5bdef4111231.model`)."]
 #[::leanfran::exported("model.transition")]
 pub fn transition(phase: Phase, event: Event) -> Option<Phase> {
@@ -530,10 +731,67 @@ pub fn transition(phase: Phase, event: Event) -> Option<Phase> {
     }
 }
 
+#[doc = "Lean: `model.notificationAccepted : model.Phase → Bool` (module `LeanRustGen.Embed.leansail.h4e5f5bdef4111231.model`)."]
+#[::leanfran::exported("model.notificationAccepted")]
+pub fn notification_accepted(phase: Phase) -> bool {
+    unsafe {
+        let mut __frame = rt::PanicFrame::new();
+        let __a0: u8 = (phase) as u8;
+        let __r: u8 = l_model_notificationAccepted(__a0);
+        (__r) != 0
+    }
+}
+
+#[doc = "Lean: `model.responseEvent : Bool → Bool → model.Event` (module `LeanRustGen.Embed.leansail.h4e5f5bdef4111231.model`)."]
+#[::leanfran::exported("model.responseEvent")]
+pub fn response_event(initialization: bool, success: bool) -> Event {
+    unsafe {
+        let mut __frame = rt::PanicFrame::new();
+        let __a0: u8 = (initialization) as u8;
+        let __a1: u8 = (success) as u8;
+        let __r: u8 = l_model_responseEvent(__a0, __a1);
+        Event::from_lean_tag((__r) as u32)
+    }
+}
+
+#[doc = "Lean: `model.clientResponseAccepted : model.Phase → Bool` (module `LeanRustGen.Embed.leansail.h4e5f5bdef4111231.model`)."]
+#[::leanfran::exported("model.clientResponseAccepted")]
+pub fn client_response_accepted(phase: Phase) -> bool {
+    unsafe {
+        let mut __frame = rt::PanicFrame::new();
+        let __a0: u8 = (phase) as u8;
+        let __r: u8 = l_model_clientResponseAccepted(__a0);
+        (__r) != 0
+    }
+}
+
 #[doc = "The public functions on handles: an argument is a Rust value or a handle (`&Lean<L>`, `Lean<L>`, `&Local<L>`, `Local<L>`), and the result is a `Lean<L>` that keeps the Lean value without converting it and can be shared between threads."]
 #[allow(unused_imports, clippy::all)]
 pub mod lean {
     use super::*;
+    #[doc = "`request_error` on handles. Lean: `model.requestError : model.Phase → model.Event → model.RequestError` (module `LeanRustGen.Embed.leansail.h4e5f5bdef4111231.model`)."]
+    pub fn request_error(
+        phase: impl rt::IntoLean<Phase>,
+        event: impl rt::IntoLean<Event>,
+    ) -> rt::Lean<RequestError> {
+        unsafe {
+            let mut __frame = rt::PanicFrame::new();
+            let __a0: u8 = {
+                let o = rt::IntoLean::<Phase>::into_obj(phase);
+                let v = rt::lean_unbox(o) as u8;
+                rt::lean_dec(o);
+                v
+            };
+            let __a1: u8 = {
+                let o = rt::IntoLean::<Event>::into_obj(event);
+                let v = rt::lean_unbox(o) as u8;
+                rt::lean_dec(o);
+                v
+            };
+            let __r: u8 = l_model_requestError(__a0, __a1);
+            rt::Lean::from_owned(rt::lean_box(__r as usize))
+        }
+    }
     #[doc = "`transition` on handles. Lean: `model.transition : model.Phase → model.Event → Option model.Phase` (module `LeanRustGen.Embed.leansail.h4e5f5bdef4111231.model`)."]
     pub fn transition(
         phase: impl rt::IntoLean<Phase>,
@@ -557,12 +815,86 @@ pub mod lean {
             rt::Lean::from_owned(__r)
         }
     }
+    #[doc = "`notification_accepted` on handles. Lean: `model.notificationAccepted : model.Phase → Bool` (module `LeanRustGen.Embed.leansail.h4e5f5bdef4111231.model`)."]
+    pub fn notification_accepted(phase: impl rt::IntoLean<Phase>) -> rt::Lean<bool> {
+        unsafe {
+            let mut __frame = rt::PanicFrame::new();
+            let __a0: u8 = {
+                let o = rt::IntoLean::<Phase>::into_obj(phase);
+                let v = rt::lean_unbox(o) as u8;
+                rt::lean_dec(o);
+                v
+            };
+            let __r: u8 = l_model_notificationAccepted(__a0);
+            rt::Lean::from_owned(rt::lean_box(__r as usize))
+        }
+    }
+    #[doc = "`response_event` on handles. Lean: `model.responseEvent : Bool → Bool → model.Event` (module `LeanRustGen.Embed.leansail.h4e5f5bdef4111231.model`)."]
+    pub fn response_event(
+        initialization: impl rt::IntoLean<bool>,
+        success: impl rt::IntoLean<bool>,
+    ) -> rt::Lean<Event> {
+        unsafe {
+            let mut __frame = rt::PanicFrame::new();
+            let __a0: u8 = {
+                let o = rt::IntoLean::<bool>::into_obj(initialization);
+                let v = rt::lean_unbox(o) as u8;
+                rt::lean_dec(o);
+                v
+            };
+            let __a1: u8 = {
+                let o = rt::IntoLean::<bool>::into_obj(success);
+                let v = rt::lean_unbox(o) as u8;
+                rt::lean_dec(o);
+                v
+            };
+            let __r: u8 = l_model_responseEvent(__a0, __a1);
+            rt::Lean::from_owned(rt::lean_box(__r as usize))
+        }
+    }
+    #[doc = "`client_response_accepted` on handles. Lean: `model.clientResponseAccepted : model.Phase → Bool` (module `LeanRustGen.Embed.leansail.h4e5f5bdef4111231.model`)."]
+    pub fn client_response_accepted(phase: impl rt::IntoLean<Phase>) -> rt::Lean<bool> {
+        unsafe {
+            let mut __frame = rt::PanicFrame::new();
+            let __a0: u8 = {
+                let o = rt::IntoLean::<Phase>::into_obj(phase);
+                let v = rt::lean_unbox(o) as u8;
+                rt::lean_dec(o);
+                v
+            };
+            let __r: u8 = l_model_clientResponseAccepted(__a0);
+            rt::Lean::from_owned(rt::lean_box(__r as usize))
+        }
+    }
 }
 
 #[doc = "The public functions on handles of one thread: like the module `lean`, with a `Local<L>` as the result. A value whose only handle is passed by value is updated in place."]
 #[allow(unused_imports, clippy::all)]
 pub mod local {
     use super::*;
+    #[doc = "`request_error` on handles. Lean: `model.requestError : model.Phase → model.Event → model.RequestError` (module `LeanRustGen.Embed.leansail.h4e5f5bdef4111231.model`)."]
+    pub fn request_error(
+        phase: impl rt::IntoLean<Phase>,
+        event: impl rt::IntoLean<Event>,
+    ) -> rt::Local<RequestError> {
+        unsafe {
+            let mut __frame = rt::PanicFrame::new();
+            let __a0: u8 = {
+                let o = rt::IntoLean::<Phase>::into_obj(phase);
+                let v = rt::lean_unbox(o) as u8;
+                rt::lean_dec(o);
+                v
+            };
+            let __a1: u8 = {
+                let o = rt::IntoLean::<Event>::into_obj(event);
+                let v = rt::lean_unbox(o) as u8;
+                rt::lean_dec(o);
+                v
+            };
+            let __r: u8 = l_model_requestError(__a0, __a1);
+            rt::Local::from_owned(rt::lean_box(__r as usize))
+        }
+    }
     #[doc = "`transition` on handles. Lean: `model.transition : model.Phase → model.Event → Option model.Phase` (module `LeanRustGen.Embed.leansail.h4e5f5bdef4111231.model`)."]
     pub fn transition(
         phase: impl rt::IntoLean<Phase>,
@@ -584,6 +916,57 @@ pub mod local {
             };
             let __r: Obj = l_model_transition(__a0, __a1);
             rt::Local::from_owned(__r)
+        }
+    }
+    #[doc = "`notification_accepted` on handles. Lean: `model.notificationAccepted : model.Phase → Bool` (module `LeanRustGen.Embed.leansail.h4e5f5bdef4111231.model`)."]
+    pub fn notification_accepted(phase: impl rt::IntoLean<Phase>) -> rt::Local<bool> {
+        unsafe {
+            let mut __frame = rt::PanicFrame::new();
+            let __a0: u8 = {
+                let o = rt::IntoLean::<Phase>::into_obj(phase);
+                let v = rt::lean_unbox(o) as u8;
+                rt::lean_dec(o);
+                v
+            };
+            let __r: u8 = l_model_notificationAccepted(__a0);
+            rt::Local::from_owned(rt::lean_box(__r as usize))
+        }
+    }
+    #[doc = "`response_event` on handles. Lean: `model.responseEvent : Bool → Bool → model.Event` (module `LeanRustGen.Embed.leansail.h4e5f5bdef4111231.model`)."]
+    pub fn response_event(
+        initialization: impl rt::IntoLean<bool>,
+        success: impl rt::IntoLean<bool>,
+    ) -> rt::Local<Event> {
+        unsafe {
+            let mut __frame = rt::PanicFrame::new();
+            let __a0: u8 = {
+                let o = rt::IntoLean::<bool>::into_obj(initialization);
+                let v = rt::lean_unbox(o) as u8;
+                rt::lean_dec(o);
+                v
+            };
+            let __a1: u8 = {
+                let o = rt::IntoLean::<bool>::into_obj(success);
+                let v = rt::lean_unbox(o) as u8;
+                rt::lean_dec(o);
+                v
+            };
+            let __r: u8 = l_model_responseEvent(__a0, __a1);
+            rt::Local::from_owned(rt::lean_box(__r as usize))
+        }
+    }
+    #[doc = "`client_response_accepted` on handles. Lean: `model.clientResponseAccepted : model.Phase → Bool` (module `LeanRustGen.Embed.leansail.h4e5f5bdef4111231.model`)."]
+    pub fn client_response_accepted(phase: impl rt::IntoLean<Phase>) -> rt::Local<bool> {
+        unsafe {
+            let mut __frame = rt::PanicFrame::new();
+            let __a0: u8 = {
+                let o = rt::IntoLean::<Phase>::into_obj(phase);
+                let v = rt::lean_unbox(o) as u8;
+                rt::lean_dec(o);
+                v
+            };
+            let __r: u8 = l_model_clientResponseAccepted(__a0);
+            rt::Local::from_owned(rt::lean_box(__r as usize))
         }
     }
 }

@@ -2,7 +2,7 @@
   "normal": {
     "series": {
       "upstream": {
-        "status": "未計測",
+        "status": "not measured",
         "counts": {
           "accepted": 3,
           "rejected": 1,
@@ -820,7 +820,7 @@
         }
       },
       "before": {
-        "status": "計測済み",
+        "status": "measured",
         "counts": {
           "accepted": 5,
           "rejected": 0,
@@ -1915,7 +1915,7 @@
         }
       },
       "leansail": {
-        "status": "計測済み",
+        "status": "measured",
         "counts": {
           "accepted": 5,
           "rejected": 3,
@@ -3034,7 +3034,7 @@
   "parallel": {
     "series": {
       "upstream": {
-        "status": "未計測",
+        "status": "not measured",
         "counts": {
           "accepted": 1,
           "rejected": 7,
@@ -3146,7 +3146,7 @@
         ]
       },
       "before": {
-        "status": "計測済み",
+        "status": "measured",
         "counts": {
           "accepted": 5,
           "rejected": 0,
@@ -3390,7 +3390,7 @@
         ]
       },
       "leansail": {
-        "status": "計測済み",
+        "status": "measured",
         "counts": {
           "accepted": 5,
           "rejected": 2,
@@ -3645,7 +3645,7 @@
   },
   "profile": {
     "before": {
-      "status": "計測済み",
+      "status": "measured",
       "counts": {
         "accepted": 1,
         "rejected": 1,
@@ -5175,7 +5175,7 @@
       ]
     },
     "leansail": {
-      "status": "計測済み",
+      "status": "measured",
       "counts": {
         "accepted": 1,
         "rejected": 0,
@@ -6172,7 +6172,7 @@
   },
   "parallel_profile": {
     "before": {
-      "status": "計測済み",
+      "status": "measured",
       "counts": {
         "accepted": 1,
         "rejected": 0,
@@ -6833,7 +6833,7 @@
       "excluded_samples": []
     },
     "leansail": {
-      "status": "計測済み",
+      "status": "measured",
       "counts": {
         "accepted": 1,
         "rejected": 0,
@@ -18064,7 +18064,7 @@
       ]
     }
   },
-  "profile_response_parity": "一致",
+  "profile_response_parity": "match",
   "before_revision": "ddd558d",
   "implementation_revision": "9025a84715cd01400f838b4263506177f2399c97"
 }

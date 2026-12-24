@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use serde_json::{Value, json};
 
 use crate::capabilities::Capabilities;
-use crate::lifecycle::model::{self, Event, Phase};
+use crate::lifecycle::model::{self, Event, Phase, RequestError};
 
 pub enum Action {
     Forward,
@@ -58,10 +58,7 @@ impl Gate {
 
     pub fn client(&mut self, message: &Value) -> Action {
         let Some(method) = message.get("method").and_then(Value::as_str) else {
-            if !matches!(
-                self.phase,
-                Phase::Running | Phase::Stopping | Phase::Stopped
-            ) {
+            if !model::client_response_accepted(self.phase) {
                 return Action::Drop;
             }
             let Some(key) = message.get("id").and_then(server_request_key) else {
@@ -80,13 +77,9 @@ impl Gate {
                 _ => Event::Request,
             };
             if !self.advance(event) {
-                let code = if matches!(
-                    self.phase,
-                    Phase::Fresh | Phase::Initializing | Phase::Ready
-                ) {
-                    -32002
-                } else {
-                    -32600
+                let code = match model::request_error(self.phase, event) {
+                    RequestError::NotInitialized => -32002,
+                    RequestError::Invalid => -32600,
                 };
                 return Action::Reply(json!({"jsonrpc":"2.0", "id":id,
                     "error":{"code":code, "message":"Request is not valid in the current lifecycle phase"}}));
@@ -105,7 +98,7 @@ impl Gate {
         let accepted = match method {
             "initialized" => self.advance(Event::Initialized),
             "exit" => self.advance(Event::Exit),
-            _ => matches!(self.phase, Phase::Running),
+            _ => model::notification_accepted(self.phase),
         };
         if accepted {
             Action::Forward
@@ -127,23 +120,25 @@ impl Gate {
         let Some(id) = message.get("id") else {
             return Action::Forward;
         };
-        let success = message.get("error").is_none();
-        if self.initialize.as_ref() == Some(id) {
-            self.advance(if success {
-                Event::InitializeOk
-            } else {
-                Event::InitializeError
-            });
+        let initialize = self.initialize.as_ref() == Some(id);
+        if initialize {
             self.initialize = None;
         } else if self.shutdown.as_ref() == Some(id) {
-            self.advance(if success {
-                Event::ShutdownOk
-            } else {
-                Event::ShutdownError
-            });
             self.shutdown = None;
+        } else {
+            return Action::Forward;
         }
-        Action::Forward
+        let success = message.get("error").is_none();
+        // The client must not see a lifecycle reply that the model rejects.
+        if self.advance(model::response_event(initialize, success)) {
+            Action::Forward
+        } else {
+            Action::Drop
+        }
+    }
+
+    pub fn ready(&self) -> bool {
+        matches!(self.phase, Phase::Ready)
     }
 
     pub fn exited(&self) -> bool {
@@ -193,6 +188,41 @@ mod tests {
             gate.client(&json!({"method":"exit"})),
             Action::Forward
         ));
+    }
+
+    #[test]
+    fn only_early_requests_other_than_initialize_report_not_initialized() {
+        fn code(gate: &mut Gate, method: &str) -> Value {
+            let Action::Reply(reply) = gate.client(&json!({"id":9,"method":method})) else {
+                panic!("expected {method} to be rejected")
+            };
+            reply["error"]["code"].clone()
+        }
+
+        let mut gate = Gate::new();
+        assert_eq!(code(&mut gate, "shutdown"), -32002);
+        gate.client(&json!({"id":1,"method":"initialize"}));
+        assert_eq!(code(&mut gate, "initialize"), -32600);
+        assert_eq!(code(&mut gate, "textDocument/hover"), -32002);
+        gate.server(&json!({"id":1,"result":{}}));
+        assert_eq!(code(&mut gate, "initialize"), -32600);
+        assert_eq!(code(&mut gate, "textDocument/hover"), -32002);
+        gate.client(&json!({"method":"initialized"}));
+        assert_eq!(code(&mut gate, "initialize"), -32600);
+        gate.client(&json!({"id":2,"method":"shutdown"}));
+        assert_eq!(code(&mut gate, "textDocument/hover"), -32600);
+    }
+
+    #[test]
+    fn lifecycle_replies_rejected_by_the_model_are_dropped() {
+        let mut gate = Gate::new();
+        gate.client(&json!({"id":1,"method":"initialize"}));
+        gate.client(&json!({"method":"exit"}));
+        assert!(matches!(
+            gate.server(&json!({"id":1,"result":{}})),
+            Action::Drop
+        ));
+        assert!(gate.exited());
     }
 
     #[test]

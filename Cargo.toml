@@ -19,7 +19,7 @@ include = [
 ]
 
 [dependencies]
-clap = { version = "4", features = ["derive", "env"] }
+clap = { version = "4", features = ["derive"] }
 leanfran = { version = "=0.16.0", default-features = false }
 libc = "0.2"
 serde_json = { version = "1", features = ["preserve_order"] }

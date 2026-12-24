@@ -103,6 +103,67 @@ pub(crate) unsafe fn l_model_restartWorker(mut x_1: u8, mut x_2: u8, mut x_3: u8
     }
 }
 
+#[allow(
+    dead_code,
+    non_snake_case,
+    unused_mut,
+    unused_assignments,
+    unused_variables,
+    unreachable_code,
+    unused_unsafe,
+    clippy::all
+)]
+pub(crate) unsafe fn l_model_documentAction(mut x_1: u8, mut x_2: u8, mut x_3: u8) -> u8 {
+    let mut __frame = rt::PanicFrame::new();
+    let mut x_4: u8 = 0;
+    let mut x_5: u8 = 0;
+    let mut x_6: u8 = 0;
+    let mut x_7: u8 = 0;
+    let mut x_8: u8 = 0;
+    let mut x_9: u8 = 0;
+    let mut x_10: u8 = 0;
+    match x_1 as u32 {
+        0 => match x_2 as u32 {
+            0 => {
+                x_4 = 0u8;
+                return x_4;
+            }
+            1 => {
+                x_5 = 1u8;
+                return x_5;
+            }
+            _ => rt::lean_internal_panic_unreachable(),
+        },
+        1 => match x_2 as u32 {
+            0 => {
+                x_6 = 0u8;
+                return x_6;
+            }
+            1 => match x_3 as u32 {
+                0 => {
+                    x_7 = 0u8;
+                    return x_7;
+                }
+                1 => {
+                    x_8 = 1u8;
+                    return x_8;
+                }
+                _ => rt::lean_internal_panic_unreachable(),
+            },
+            _ => rt::lean_internal_panic_unreachable(),
+        },
+        2 => {
+            x_9 = 2u8;
+            return x_9;
+        }
+        3 => {
+            x_10 = 0u8;
+            return x_10;
+        }
+        _ => rt::lean_internal_panic_unreachable(),
+    }
+}
+
 #[doc = "Lean type `model.ResponseDecision` (module `LeanRustGen.Embed.leansail.h05e19a40051ec760.model`)."]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ResponseDecision {
@@ -189,6 +250,94 @@ unsafe impl rt::IntoLean<FatalDecision> for FatalDecision {
     }
 }
 
+#[doc = "Lean type `model.DocumentEvent` (module `LeanRustGen.Embed.leansail.h05e19a40051ec760.model`)."]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DocumentEvent {
+    Opened = 0,
+    Changed = 1,
+    Closed = 2,
+    Other = 3,
+}
+impl DocumentEvent {
+    #[doc(hidden)]
+    pub fn from_lean_tag(tag: u32) -> Self {
+        match tag {
+            0 => DocumentEvent::Opened,
+            1 => DocumentEvent::Changed,
+            2 => DocumentEvent::Closed,
+            3 => DocumentEvent::Other,
+            _ => unreachable!(),
+        }
+    }
+}
+impl rt::ToLean for DocumentEvent {
+    unsafe fn to_lean(self) -> Obj {
+        rt::lean_box(self as usize)
+    }
+}
+impl rt::FromLean for DocumentEvent {
+    unsafe fn from_lean(o: Obj) -> Self {
+        DocumentEvent::from_lean_tag(rt::lean_unbox(o) as u32)
+    }
+}
+unsafe impl rt::LeanRepr for DocumentEvent {
+    type Value = DocumentEvent;
+    unsafe fn to_obj(value: DocumentEvent) -> Obj {
+        rt::ToLean::to_lean(value)
+    }
+    unsafe fn from_obj(o: Obj) -> DocumentEvent {
+        <DocumentEvent as rt::FromLean>::from_lean(o)
+    }
+}
+unsafe impl rt::IntoLean<DocumentEvent> for DocumentEvent {
+    unsafe fn into_obj(self) -> Obj {
+        rt::ToLean::to_lean(self)
+    }
+}
+
+#[doc = "Lean type `model.DocumentAction` (module `LeanRustGen.Embed.leansail.h05e19a40051ec760.model`)."]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DocumentAction {
+    Keep = 0,
+    Record = 1,
+    Forget = 2,
+}
+impl DocumentAction {
+    #[doc(hidden)]
+    pub fn from_lean_tag(tag: u32) -> Self {
+        match tag {
+            0 => DocumentAction::Keep,
+            1 => DocumentAction::Record,
+            2 => DocumentAction::Forget,
+            _ => unreachable!(),
+        }
+    }
+}
+impl rt::ToLean for DocumentAction {
+    unsafe fn to_lean(self) -> Obj {
+        rt::lean_box(self as usize)
+    }
+}
+impl rt::FromLean for DocumentAction {
+    unsafe fn from_lean(o: Obj) -> Self {
+        DocumentAction::from_lean_tag(rt::lean_unbox(o) as u32)
+    }
+}
+unsafe impl rt::LeanRepr for DocumentAction {
+    type Value = DocumentAction;
+    unsafe fn to_obj(value: DocumentAction) -> Obj {
+        rt::ToLean::to_lean(value)
+    }
+    unsafe fn from_obj(o: Obj) -> DocumentAction {
+        <DocumentAction as rt::FromLean>::from_lean(o)
+    }
+}
+unsafe impl rt::IntoLean<DocumentAction> for DocumentAction {
+    unsafe fn into_obj(self) -> Obj {
+        rt::ToLean::to_lean(self)
+    }
+}
+
 #[doc = "Lean: `model.responseDecision : Bool → Bool → model.ResponseDecision` (module `LeanRustGen.Embed.leansail.h05e19a40051ec760.model`)."]
 #[::leanfran::exported("model.responseDecision")]
 pub fn response_decision(cancelled: bool, same_version: bool) -> ResponseDecision {
@@ -223,6 +372,23 @@ pub fn restart_worker(crashed: bool, opened: bool, request: bool) -> bool {
         let __a2: u8 = (request) as u8;
         let __r: u8 = l_model_restartWorker(__a0, __a1, __a2);
         (__r) != 0
+    }
+}
+
+#[doc = "Lean: `model.documentAction : model.DocumentEvent → Bool → Bool → model.DocumentAction` (module `LeanRustGen.Embed.leansail.h05e19a40051ec760.model`)."]
+#[::leanfran::exported("model.documentAction")]
+pub fn document_action(
+    event: DocumentEvent,
+    valid_version: bool,
+    has_changes: bool,
+) -> DocumentAction {
+    unsafe {
+        let mut __frame = rt::PanicFrame::new();
+        let __a0: u8 = (event) as u8;
+        let __a1: u8 = (valid_version) as u8;
+        let __a2: u8 = (has_changes) as u8;
+        let __r: u8 = l_model_documentAction(__a0, __a1, __a2);
+        DocumentAction::from_lean_tag((__r) as u32)
     }
 }
 
@@ -306,6 +472,36 @@ pub mod lean {
             rt::Lean::from_owned(rt::lean_box(__r as usize))
         }
     }
+    #[doc = "`document_action` on handles. Lean: `model.documentAction : model.DocumentEvent → Bool → Bool → model.DocumentAction` (module `LeanRustGen.Embed.leansail.h05e19a40051ec760.model`)."]
+    pub fn document_action(
+        event: impl rt::IntoLean<DocumentEvent>,
+        valid_version: impl rt::IntoLean<bool>,
+        has_changes: impl rt::IntoLean<bool>,
+    ) -> rt::Lean<DocumentAction> {
+        unsafe {
+            let mut __frame = rt::PanicFrame::new();
+            let __a0: u8 = {
+                let o = rt::IntoLean::<DocumentEvent>::into_obj(event);
+                let v = rt::lean_unbox(o) as u8;
+                rt::lean_dec(o);
+                v
+            };
+            let __a1: u8 = {
+                let o = rt::IntoLean::<bool>::into_obj(valid_version);
+                let v = rt::lean_unbox(o) as u8;
+                rt::lean_dec(o);
+                v
+            };
+            let __a2: u8 = {
+                let o = rt::IntoLean::<bool>::into_obj(has_changes);
+                let v = rt::lean_unbox(o) as u8;
+                rt::lean_dec(o);
+                v
+            };
+            let __r: u8 = l_model_documentAction(__a0, __a1, __a2);
+            rt::Lean::from_owned(rt::lean_box(__r as usize))
+        }
+    }
 }
 
 #[doc = "The public functions on handles of one thread: like the module `lean`, with a `Local<L>` as the result. A value whose only handle is passed by value is updated in place."]
@@ -385,6 +581,36 @@ pub mod local {
                 v
             };
             let __r: u8 = l_model_restartWorker(__a0, __a1, __a2);
+            rt::Local::from_owned(rt::lean_box(__r as usize))
+        }
+    }
+    #[doc = "`document_action` on handles. Lean: `model.documentAction : model.DocumentEvent → Bool → Bool → model.DocumentAction` (module `LeanRustGen.Embed.leansail.h05e19a40051ec760.model`)."]
+    pub fn document_action(
+        event: impl rt::IntoLean<DocumentEvent>,
+        valid_version: impl rt::IntoLean<bool>,
+        has_changes: impl rt::IntoLean<bool>,
+    ) -> rt::Local<DocumentAction> {
+        unsafe {
+            let mut __frame = rt::PanicFrame::new();
+            let __a0: u8 = {
+                let o = rt::IntoLean::<DocumentEvent>::into_obj(event);
+                let v = rt::lean_unbox(o) as u8;
+                rt::lean_dec(o);
+                v
+            };
+            let __a1: u8 = {
+                let o = rt::IntoLean::<bool>::into_obj(valid_version);
+                let v = rt::lean_unbox(o) as u8;
+                rt::lean_dec(o);
+                v
+            };
+            let __a2: u8 = {
+                let o = rt::IntoLean::<bool>::into_obj(has_changes);
+                let v = rt::lean_unbox(o) as u8;
+                rt::lean_dec(o);
+                v
+            };
+            let __r: u8 = l_model_documentAction(__a0, __a1, __a2);
             rt::Local::from_owned(rt::lean_box(__r as usize))
         }
     }

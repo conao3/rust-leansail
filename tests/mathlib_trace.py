@@ -9,7 +9,9 @@ from mathlib import ROOT, run
 
 def replace(source, before, after):
     if source.count(before) != 1:
-        raise ValueError(f"上流ソースの置換箇所を特定できません: {before}")
+        raise ValueError(
+            f"cannot locate a unique replacement in the upstream source: {before}"
+        )
     return source.replace(before, after)
 
 
@@ -132,7 +134,7 @@ def build_backend(source_dir=None, target=None, watchdog_transform=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="段階別の時刻を記録する backend のビルド"
+        description="Build a backend that records stage timestamps"
     )
     parser.add_argument("--toolchain", type=Path, required=True)
     args = parser.parse_args()

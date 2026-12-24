@@ -1,5 +1,5 @@
 {
-  "起動": {
+  "startup": {
     "configuration": {
       "mathlib_revision": "56a005855ea17e0b0958f73ec801ae140b0a1679",
       "lean_git_hash": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
@@ -23,9 +23,9 @@
           "preflight_skips": 0,
           "interrupted": 0
         },
-        "status": "計測済み",
+        "status": "measured",
         "index_sources": {
-          "上流": 5
+          "upstream": 5
         },
         "stages": {
           "client_initialized": {
@@ -160,9 +160,9 @@
           "preflight_skips": 0,
           "interrupted": 0
         },
-        "status": "計測済み",
+        "status": "measured",
         "index_sources": {
-          "上流": 5
+          "upstream": 5
         },
         "stages": {
           "host_main": {
@@ -479,9 +479,9 @@
           "preflight_skips": 0,
           "interrupted": 0
         },
-        "status": "計測済み",
+        "status": "measured",
         "index_sources": {
-          "上流": 5
+          "upstream": 5
         },
         "stages": {
           "backend_main": {
@@ -737,9 +737,9 @@
           "preflight_skips": 0,
           "interrupted": 0
         },
-        "status": "計測済み",
+        "status": "measured",
         "index_sources": {
-          "省略": 5
+          "omitted": 5
         },
         "stages": {
           "host_main": {
@@ -1093,7 +1093,7 @@
       "no-index": null
     }
   },
-  "永続化": {
+  "persistence": {
     "configuration": {
       "mathlib_revision": "56a005855ea17e0b0958f73ec801ae140b0a1679",
       "lean_git_hash": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
@@ -1117,7 +1117,7 @@
           "preflight_skips": 1,
           "interrupted": 0
         },
-        "status": "計測済み",
+        "status": "measured",
         "index_sources": {
           "cache": 5
         },
@@ -2374,7 +2374,7 @@
           "preflight_skips": 1,
           "interrupted": 0
         },
-        "status": "計測済み",
+        "status": "measured",
         "index_sources": {
           "11595": 5
         },
@@ -3632,7 +3632,7 @@
       }
     }
   },
-  "対照": {
+  "control": {
     "configuration": {
       "mathlib_revision": "56a005855ea17e0b0958f73ec801ae140b0a1679",
       "lean_git_hash": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
@@ -3656,9 +3656,9 @@
           "preflight_skips": 0,
           "interrupted": 0
         },
-        "status": "計測済み",
+        "status": "measured",
         "index_sources": {
-          "上流": 5
+          "upstream": 5
         },
         "stages": {
           "client_initialized": {
@@ -4645,7 +4645,7 @@
           "preflight_skips": 0,
           "interrupted": 0
         },
-        "status": "計測済み",
+        "status": "measured",
         "index_sources": {
           "11595": 5
         },
@@ -5873,7 +5873,7 @@
           "preflight_skips": 7,
           "interrupted": 0
         },
-        "status": "未計測",
+        "status": "not measured",
         "index_sources": {
           "ilean": 3
         },
@@ -6861,9 +6861,9 @@
           "preflight_skips": 7,
           "interrupted": 0
         },
-        "status": "計測済み",
+        "status": "measured",
         "index_sources": {
-          "省略": 5
+          "omitted": 5
         },
         "stages": {
           "host_main": {
@@ -8102,13 +8102,13 @@
       "no-index": null
     }
   },
-  "共有": {
+  "sharing": {
     "memory_sharing": {
       "accepted": 5,
       "rejected": 0,
       "preflight_skips": 0,
       "interrupted": 0,
-      "status": "計測済み",
+      "status": "measured",
       "samples": [
         {
           "repetition": 0,

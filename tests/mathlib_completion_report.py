@@ -124,9 +124,9 @@ def profile(source):
             )
             assert completions == expected, (completions, expected)
         result[label] = {
-            "status": "計測済み"
+            "status": "measured"
             if counts(source, label)["accepted"] >= source["repetitions"]
-            else "未計測",
+            else "not measured",
             "counts": counts(source, label),
             "stages": {
                 condition: {key: stats([row[key] for row in rows]) for key in rows[0]}
@@ -145,7 +145,7 @@ def normal(source):
         counted = counts(source, label)
         measured = summarize(source, label, allow_incomplete=True)
         result[label] = {
-            "status": "計測済み" if counted["accepted"] >= 5 else "未計測",
+            "status": "measured" if counted["accepted"] >= 5 else "not measured",
             "counts": counted,
             "measurements": measured,
         }
@@ -177,7 +177,7 @@ def parallel(source):
             s for s in source["sessions"] if s["server"] == label and s["accepted"]
         ]
         entry = {
-            "status": "計測済み" if counted["accepted"] >= 5 else "未計測",
+            "status": "measured" if counted["accepted"] >= 5 else "not measured",
             "counts": counted,
             "first_completion": stats(
                 [s["warmup_ms"]["textDocument/completion"] for s in sessions]
@@ -256,7 +256,7 @@ def compact(source):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="補完の通常・並列・段階計測と応答の一致を集計する"
+        description="Summarize normal, parallel and staged completion measurements and response parity"
     )
     parser.add_argument("--normal", type=Path, required=True)
     parser.add_argument("--parallel", type=Path, required=True)
@@ -324,14 +324,18 @@ def main():
                 if expected:
                     assert expected == [value], (name, key, value, expected)
                 parity.append(bool(expected))
-    result["profile_response_parity"] = "一致" if parity and all(parity) else "未計測"
+    result["profile_response_parity"] = (
+        "match" if parity and all(parity) else "not measured"
+    )
     output = (
         json.dumps(result, ensure_ascii=False, indent=2)
         .replace(str(ROOT), "<repo>")
         .replace(str(Path.home()), "<home>")
     )
     args.output.write_text(output + "\n")
-    print("補完の採用判定、実行条件、順序を含む応答本文と resolve の照合を集計しました")
+    print(
+        "Summarized completion acceptance, run conditions, ordered response bodies and resolve results"
+    )
 
 
 if __name__ == "__main__":

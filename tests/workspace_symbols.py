@@ -80,7 +80,9 @@ def check(directory, versions, command, save=False):
             deadline = time.monotonic() + 120
             while not traced(directory, '"event":"index_saved"'):
                 if time.monotonic() > deadline:
-                    raise TimeoutError("検索名を含む永続索引の保存が完了しません")
+                    raise TimeoutError(
+                        "the persistent index containing the searched name was not saved"
+                    )
                 client.drain(0.1)
         uri = (directory / "Unsaved.lean").as_uri()
         client.notify(
@@ -190,7 +192,7 @@ def main():
             + "\n"
         )
     print(
-        "workspace/symbol の順序・上限・Unicode・private 名・編集・ファイル変更・永続索引の上流一致を確認"
+        "workspace/symbol order, limit, Unicode, private names, edits, file changes and the persistent index match upstream"
     )
 
 

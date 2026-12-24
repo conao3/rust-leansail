@@ -82,7 +82,9 @@ def summarize(source, label):
     }
     result = {
         "counts": counts,
-        "status": "計測済み" if len(sessions) >= source["repetitions"] else "未計測",
+        "status": "measured"
+        if len(sessions) >= source["repetitions"]
+        else "not measured",
     }
     if not sessions:
         return result
@@ -94,7 +96,7 @@ def summarize(source, label):
                     for e in s["events"]
                     if e["event"] == "index_done"
                 ),
-                "省略" if label == "no-index" else "上流",
+                "omitted" if label == "no-index" else "upstream",
             )
             for s in sessions
         )
@@ -202,7 +204,9 @@ def summarize_memory(source):
         "rejected": len(source["sessions"]) - len(sessions),
         "preflight_skips": len(source["preflight_skips"]),
         "interrupted": len(source["interrupted_sessions"]),
-        "status": "計測済み" if len(sessions) == source["repetitions"] else "未計測",
+        "status": "measured"
+        if len(sessions) == source["repetitions"]
+        else "not measured",
         "samples": [],
     }
     for session in sessions:
@@ -257,9 +261,9 @@ def summarize_memory(source):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="起動と索引の標本の集計")
+    parser = argparse.ArgumentParser(description="Summarize startup and index samples")
     parser.add_argument(
-        "--input", nargs=2, action="append", required=True, metavar=("名前", "JSON")
+        "--input", nargs=2, action="append", required=True, metavar=("NAME", "JSON")
     )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -284,7 +288,7 @@ def main():
             configuration = common
         else:
             assert common == configuration, (
-                "集計するホスト・toolchain・実行ファイル・負荷基準が一致しません"
+                "inputs differ in host, toolchain, executables or load limit"
             )
         if source["scenario"].endswith(".memory_session"):
             result[name] = {"memory_sharing": summarize_memory(source)}
@@ -348,7 +352,7 @@ def main():
                     methods,
                 )
     assert all(len(hashes) == 1 for hashes in all_responses.values()), (
-        "シナリオ間の解析後の応答が一致しません"
+        "responses after analysis differ between scenarios"
     )
     args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
     print(

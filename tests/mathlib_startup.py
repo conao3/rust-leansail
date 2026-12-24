@@ -105,7 +105,7 @@ def startup_session(args, label, command, repetition):
     def finish(request_id):
         reply = client.response(request_id, timeout=args.timeout)
         if "error" in reply:
-            raise RuntimeError(f"要求が失敗しました: {reply}")
+            raise RuntimeError(f"request failed: {reply}")
         return reply.get("result")
 
     def request(method, params):
@@ -234,7 +234,7 @@ def startup_session(args, label, command, repetition):
                 }
             result["memory"][f"document_{index}_warm"] = snapshot(client.process.pid)
             result["files"].append(entry)
-            print(f"{label} {repetition}: {relative} の索引計測完了", flush=True)
+            print(f"{label} {repetition}: {relative} index measured", flush=True)
         finish(client.start("shutdown"))
         client.notify("exit")
         client.process.stdin.close()
@@ -270,7 +270,7 @@ def startup_session(args, label, command, repetition):
         and result["index_source"] != "cache"
     ):
         raise RuntimeError(
-            "永続索引の cache hit が必要です。索引の保存完了を確認してください"
+            "a persistent index cache hit is required; check that the index was saved"
         )
     result["accepted"] = (
         result["resources"]["outside_cpu_cores"] <= args.max_outside_cores

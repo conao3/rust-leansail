@@ -1,98 +1,98 @@
-# 受け入れ検証
+# Acceptance testing
 
-`nix develop --command make check` は同じ Lean 4.35.0 の `lean --server` と Leansail に同じ文書、capability、要求を送り、下表の 59 項目を比較する。`make check-acceptance` で比較と障害検査だけを実行できる。CI は `make check`、`nix build`、`make check-protocol` を実行する。
+`nix develop --command make check` sends the same documents, capabilities and requests to `lean --server` from Lean 4.35.0 and to Leansail, and compares the 59 entries below. `make check-acceptance` runs only this comparison and the fault checks. CI runs both as part of `make check`.
 
-## 比較の範囲
+## Scope of the comparison
 
-34 件の通常要求、10 件のクライアント通知、3 件の server→client 要求、2 件の server 通知、10 件の Widget RPC がすべて一致する。項目単位の除外は 0 件。固定 toolchain の `ProtocolOverview.lean` と `tests/protocol.json` の method 一覧も実行時に照合する。
+All 34 ordinary requests, 10 client notifications, 3 server-to-client requests, 2 server notifications and 10 Widget RPC calls match. No entry is excluded. At run time, the test also checks the method list in `tests/protocol.json` against `ProtocolOverview.lean` from the pinned toolchain.
 
-通常の応答本文と配列の順序を比較する。Widget RPC の不透明な参照は、同一の参照を同じ連番に置き換える。参照の取得後に popup、移動先、メッセージ変換、遅延 trace を取得し、参照の解放後のエラーまで検査する。sessionId は値がプロセスごとに変わるため、接続の成功と同じ session での呼び出しを比較する。`tests/fixtures/Protocol.lean` は `MessageData` と遅延 trace の参照、widget source、lazy code action を提供する。
+The test compares the bodies of ordinary responses, including array order. Opaque references in Widget RPC are replaced by serial numbers so that the same reference always gets the same number. After obtaining a reference, the test fetches the popup, the go-to location, the message conversion and the lazy trace, and it checks the error returned once the reference is released. The value of `sessionId` differs per process, so the test compares a successful connection and calls on that session. `tests/fixtures/Protocol.lean` provides references to `MessageData` and a lazy trace, a widget source and a lazy code action.
 
-server→client 要求は ID と登録 ID を除いた本文の集合を比較し、各要求へ元の ID で応答する。クライアントは監視の動的登録、semantic tokens と inlay hints の refresh を宣言する。省略、false、不正な型、一部対応は `tests/capabilities.py` の 5 ケースが検査する。
+Server-to-client requests are compared as a set of bodies without request and registration IDs, and the client answers each request with its original ID. The client declares dynamic registration of file watching and refresh of semantic tokens and inlay hints. The 5 cases in `tests/capabilities.py` cover missing, `false`, wrongly typed, partial and full support.
 
-診断は最終版、file progress は文書および版ごとの完了通知を比較する。解析途中の通知回数、到着順序、進捗範囲は実行時刻に依存するため、比較対象から除く。保存とファイル監視は別文書の実際の import を使い、import closure の非同期登録を待ちながら通知し、依存文書に届く診断を比較する。
+Diagnostics are compared at the final version, and file progress by the completion notification per document and version. Notification counts, arrival order and progress ranges during analysis depend on timing, so they are left out. Saving and file watching use a real import from another document: the test notifies while the import closure registers asynchronously and compares the diagnostics that reach the dependent document.
 
-`target/conformance.json` が項目別の結果、`target/recovery.json` が障害時の結果を持つ。同じディレクトリに送受信の全文を保存する。比較の対象はこの fixture と操作であり、個々の method の全パラメータや実エディタの全操作は別途評価する。
+`target/conformance.json` holds the result per entry and `target/recovery.json` the fault results. The full traffic is saved in the same directory. The comparison covers this fixture and these operations. Every parameter of each method and every operation of a real editor need separate evaluation.
 
-## 項目別の結果
+## Results per entry
 
-| method | 結果 | 比較対象 |
+| Method | Result | What is compared |
 |---|---|---|
-| `$/cancelRequest` | 一致 | 明示キャンセル後の `-32800` と最新文書の hover |
-| `initialize` | 一致 | 応答本文 |
-| `initialized` | 一致 | 初期化後の要求の成功 |
-| `shutdown` | 一致 | 応答本文 |
-| `exit` | 一致 | shutdown 後の終了コード 0 |
-| `client/registerCapability` | 一致 | 登録の method と registerOptions、元の ID での応答 |
-| `textDocument/didOpen` | 一致 | 開いた文書の goal と診断 |
-| `textDocument/didClose` | 一致 | close 後の `-32801` |
-| `textDocument/didChange` | 一致 | 版 2 の診断と再構築したハイライト |
-| `textDocument/didSave` | 一致 | 依存文書の古い import を知らせる診断 |
-| `workspace/didChangeWatchedFiles` | 一致 | 依存文書の古い import を知らせる診断 |
-| `textDocument/publishDiagnostics` | 一致 | 最終版の診断本文、range、severity、version |
-| `$/lean/fileProgress` | 一致 | 文書および版ごとの完了通知。crash 時の fatal 通知は障害テストでも検査 |
-| `textDocument/completion` | 一致 | 応答本文 |
-| `completionItem/resolve` | 一致 | 応答本文 |
-| `textDocument/codeAction` | 一致 | 応答本文 |
-| `codeAction/resolve` | 一致 | 応答本文 |
-| `textDocument/signatureHelp` | 一致 | 応答本文 |
-| `textDocument/hover` | 一致 | 応答本文 |
-| `textDocument/documentHighlight` | 一致 | 応答本文 |
-| `textDocument/documentSymbol` | 一致 | 応答本文 |
-| `textDocument/foldingRange` | 一致 | 応答本文 |
-| `textDocument/documentColor` | 一致 | 応答本文 |
-| `textDocument/semanticTokens/range` | 一致 | 応答本文 |
-| `textDocument/semanticTokens/full` | 一致 | 応答本文 |
-| `workspace/semanticTokens/refresh` | 一致 | 要求の method と params の集合および応答 |
-| `textDocument/inlayHint` | 一致 | 応答本文 |
-| `workspace/inlayHint/refresh` | 一致 | 要求の method と params の集合および応答 |
-| `textDocument/definition` | 一致 | 応答本文 |
-| `textDocument/declaration` | 一致 | 応答本文 |
-| `textDocument/typeDefinition` | 一致 | 応答本文 |
-| `textDocument/references` | 一致 | 応答本文 |
-| `textDocument/prepareCallHierarchy` | 一致 | 応答本文 |
-| `callHierarchy/incomingCalls` | 一致 | 応答本文 |
-| `callHierarchy/outgoingCalls` | 一致 | 応答本文 |
-| `$/lean/prepareModuleHierarchy` | 一致 | 応答本文 |
-| `$/lean/moduleHierarchy/imports` | 一致 | 応答本文 |
-| `$/lean/moduleHierarchy/importedBy` | 一致 | 応答本文 |
-| `textDocument/prepareRename` | 一致 | 応答本文 |
-| `textDocument/rename` | 一致 | 応答本文 |
-| `workspace/symbol` | 一致 | 応答本文 |
-| `$/lean/plainGoal` | 一致 | 応答本文 |
-| `$/lean/plainTermGoal` | 一致 | 応答本文 |
-| `textDocument/waitForDiagnostics` | 一致 | 応答本文 |
-| `$/lean/waitForILeans` | 一致 | 応答本文 |
-| `$/lean/rpc/connect` | 一致 | sessionId の取得と同じ session での RPC 成功 |
-| `$/lean/rpc/release` | 一致 | 解放した参照を使う RPC のエラー本文 |
-| `$/lean/rpc/keepAlive` | 一致 | 通知後も同じ参照を使った RPC が成功 |
-| `$/lean/rpc/call` | 一致 | 10 種類の組み込み Widget RPC と参照の往復 |
-| `Lean.Widget.getInteractiveDiagnostics` | 一致 | 応答本文（参照 ID を正規化） |
-| `Lean.Widget.getInteractiveGoals` | 一致 | 応答本文（参照 ID を正規化） |
-| `Lean.Widget.getInteractiveTermGoal` | 一致 | 応答本文（参照 ID を正規化） |
-| `Lean.Widget.getWidgets` | 一致 | 応答本文（参照 ID を正規化） |
-| `Lean.Widget.InteractiveDiagnostics.infoToInteractive` | 一致 | 応答本文（参照 ID を正規化） |
-| `Lean.Widget.getGoToLocation` | 一致 | 応答本文（参照 ID を正規化） |
-| `Lean.Widget.lazyTraceChildrenToInteractive` | 一致 | 応答本文（参照 ID を正規化） |
-| `Lean.Widget.highlightMatches` | 一致 | 応答本文（参照 ID を正規化） |
-| `Lean.Widget.getWidgetSource` | 一致 | 応答本文（参照 ID を正規化） |
-| `Lean.Widget.InteractiveDiagnostics.msgToInteractive` | 一致 | 応答本文（参照 ID を正規化） |
+| `$/cancelRequest` | match | `-32800` after an explicit cancellation, and hover on the latest document |
+| `initialize` | match | response body |
+| `initialized` | match | requests succeed after initialization |
+| `shutdown` | match | response body |
+| `exit` | match | exit code 0 after shutdown |
+| `client/registerCapability` | match | method and registerOptions of the registration, and the reply with the original ID |
+| `textDocument/didOpen` | match | goal and diagnostics of the opened document |
+| `textDocument/didClose` | match | `-32801` after close |
+| `textDocument/didChange` | match | diagnostics of version 2 and the rebuilt highlight |
+| `textDocument/didSave` | match | diagnostic reporting a stale import in the dependent document |
+| `workspace/didChangeWatchedFiles` | match | diagnostic reporting a stale import in the dependent document |
+| `textDocument/publishDiagnostics` | match | body, range, severity and version of the final diagnostics |
+| `$/lean/fileProgress` | match | completion notification per document and version. The fault tests also check the fatal notification of a crash |
+| `textDocument/completion` | match | response body |
+| `completionItem/resolve` | match | response body |
+| `textDocument/codeAction` | match | response body |
+| `codeAction/resolve` | match | response body |
+| `textDocument/signatureHelp` | match | response body |
+| `textDocument/hover` | match | response body |
+| `textDocument/documentHighlight` | match | response body |
+| `textDocument/documentSymbol` | match | response body |
+| `textDocument/foldingRange` | match | response body |
+| `textDocument/documentColor` | match | response body |
+| `textDocument/semanticTokens/range` | match | response body |
+| `textDocument/semanticTokens/full` | match | response body |
+| `workspace/semanticTokens/refresh` | match | set of request methods and params, and the reply |
+| `textDocument/inlayHint` | match | response body |
+| `workspace/inlayHint/refresh` | match | set of request methods and params, and the reply |
+| `textDocument/definition` | match | response body |
+| `textDocument/declaration` | match | response body |
+| `textDocument/typeDefinition` | match | response body |
+| `textDocument/references` | match | response body |
+| `textDocument/prepareCallHierarchy` | match | response body |
+| `callHierarchy/incomingCalls` | match | response body |
+| `callHierarchy/outgoingCalls` | match | response body |
+| `$/lean/prepareModuleHierarchy` | match | response body |
+| `$/lean/moduleHierarchy/imports` | match | response body |
+| `$/lean/moduleHierarchy/importedBy` | match | response body |
+| `textDocument/prepareRename` | match | response body |
+| `textDocument/rename` | match | response body |
+| `workspace/symbol` | match | response body |
+| `$/lean/plainGoal` | match | response body |
+| `$/lean/plainTermGoal` | match | response body |
+| `textDocument/waitForDiagnostics` | match | response body |
+| `$/lean/waitForILeans` | match | response body |
+| `$/lean/rpc/connect` | match | a sessionId is returned and RPC succeeds on that session |
+| `$/lean/rpc/release` | match | error body of an RPC call that uses a released reference |
+| `$/lean/rpc/keepAlive` | match | RPC with the same reference still succeeds after the notification |
+| `$/lean/rpc/call` | match | 10 built-in Widget RPC calls and round trips of references |
+| `Lean.Widget.getInteractiveDiagnostics` | match | response body (normalized reference IDs) |
+| `Lean.Widget.getInteractiveGoals` | match | response body (normalized reference IDs) |
+| `Lean.Widget.getInteractiveTermGoal` | match | response body (normalized reference IDs) |
+| `Lean.Widget.getWidgets` | match | response body (normalized reference IDs) |
+| `Lean.Widget.InteractiveDiagnostics.infoToInteractive` | match | response body (normalized reference IDs) |
+| `Lean.Widget.getGoToLocation` | match | response body (normalized reference IDs) |
+| `Lean.Widget.lazyTraceChildrenToInteractive` | match | response body (normalized reference IDs) |
+| `Lean.Widget.highlightMatches` | match | response body (normalized reference IDs) |
+| `Lean.Widget.getWidgetSource` | match | response body (normalized reference IDs) |
+| `Lean.Widget.InteractiveDiagnostics.msgToInteractive` | match | response body (normalized reference IDs) |
 
-## キャンセルと障害
+## Cancellation and faults
 
-`tests/conformance.py` は解析待ちの hover に `$/cancelRequest` を送り `-32800` を検査する。別の解析を待つ要求を編集で無効にし、Leansail が `-32801` を返すこと、最新の hover が `current : Bool` を返すこと、取り消した要求に成功応答が重複して届かないことも検査する。
+`tests/conformance.py` sends `$/cancelRequest` for a hover that waits for analysis and checks `-32800`. It invalidates another waiting request with an edit and checks that Leansail returns `-32801`, that the latest hover returns `current : Bool`, and that no successful response arrives for the withdrawn request.
 
-上流 Lean 4.35.0 は編集で無効になった hover に `null` を返す場合がある。Leansail は受付時の文書の識別子と現在の識別子を比較し、無効な要求の応答を `-32801` にする。明示キャンセルと最新版の hover は上流と比較し、編集で無効になった要求には Leansail 固有のエラー条件を適用する。
+Upstream Lean 4.35.0 may return `null` for a hover invalidated by an edit. Leansail compares the document identifier recorded when it accepted the request with the current one, and answers an invalidated request with `-32801`. Explicit cancellation and the hover on the latest version are compared with upstream, and requests invalidated by an edit use Leansail's own error condition.
 
-`tests/recovery.py` は実際の FileWorker と Watchdog を SIGKILL し、計 5 件の Leansail 障害ケース (`worker_idle`、`worker_pending`、`worker_inflight_race`、`watchdog_idle`、`watchdog_pending`) と上流単独のベースライン (`upstream_worker`) を検査する。FileWorker の障害では、fatal な file progress、クラッシュした worker 上の要求の `-32902`、別 PID の worker 起動、全体編集と差分編集を適用した版および内容の保持を検査する。待機中 (`worker_idle`) と要求中 (`worker_pending`) に加え、fatal 通知の到着前に次の要求が先行した場合でも即時空編集 `didChange` により停滞せず復旧する競合ケース (`worker_inflight_race`) を実行する。上流だけのセッションでも、通常要求が保留され、`didChange` 後に応答することを検査する。
+`tests/recovery.py` kills real FileWorker and Watchdog processes with SIGKILL and checks 5 Leansail fault cases (`worker_idle`, `worker_pending`, `worker_inflight_race`, `watchdog_idle` and `watchdog_pending`) plus an upstream-only baseline (`upstream_worker`). For FileWorker faults, it checks the fatal file progress, `-32902` for requests on the crashed worker, the start of a worker with another PID, and that the version and contents after full and incremental edits are kept. Besides the idle case (`worker_idle`) and the pending case (`worker_pending`), it runs a race (`worker_inflight_race`) in which the next request precedes the fatal notification: an immediate empty `didChange` restores the worker without a stall. The upstream-only session checks that an ordinary request stays pending and is answered after a `didChange`.
 
-Watchdog の障害 (`watchdog_idle`、`watchdog_pending`) では、待機中と要求中のいずれもクライアントへ切断原因付きの `window/showMessage` を送り、保留中の要求には `-32603` を FIFO 順で返し、host を終了コード 255 で終了する。クライアントによる言語サーバー全体の再起動でセッションを再構築する。
+For Watchdog faults (`watchdog_idle` and `watchdog_pending`), the host sends `window/showMessage` with the cause of the disconnect, answers pending requests with `-32603` in FIFO order and exits with code 255. The client rebuilds the session by restarting the whole language server.
 
-上流の挙動だけを再現するコマンド:
+To reproduce only the upstream behavior:
 
 ```bash
 nix develop --command python3 tests/conformance.py --upstream-only --output target/upstream-stale.json
 nix develop --command python3 tests/recovery.py --upstream-only --output target/upstream-worker.json
 ```
 
-`src/recovery.rs` の Lean の 10 件の定理は、キャンセルされた応答の拒否、版が古い応答の拒否、転送する応答の条件 (`responseDecision` 3 件)、worker の再起動に crash と open と request が必要なこと (`restartWorker` 3 件)、および古い版の fatal 通知の無視、待機中クラッシュの記録、保留中要求がある場合の即時再起動とその必要条件 (`fatalDecision` 4 件) を検査する。同モジュールの Rust 単体テスト (6 件) と `src/dst/` の In-Process DST (10 シナリオ) は、数値 (`i64::MIN`、`u64::MAX` 含む) と文字列の ID 識別、FIFO 失敗順序、server→client 要求の ID との区別、他文書との隔離、close と reopen、古い版の fatal progress、非整数 `version` 防御、空の変更通知、および並行競合のインターリーブを検査する。
+The 12 Lean theorems in `src/recovery.rs` check that cancelled and stale responses are rejected and when a response is forwarded (3 for `responseDecision`), that restarting a worker requires a crash, an open document and a request (3 for `restartWorker`), that a fatal notification for an old version is ignored, an idle crash is recorded, and a pending request causes an immediate restart only under its conditions (4 for `fatalDecision`), and when a notification records or forgets a document version (2 for `documentAction`). The Rust unit tests of the module and the in-process DST scenarios in `src/dst/` cover numeric IDs (including `i64::MIN` and `u64::MAX`) and string IDs, the FIFO order of failures, IDs of server-to-client requests, isolation from other documents, closing and reopening, fatal progress for an old version, non-integer `version` values, empty change notifications and interleavings of concurrent events.

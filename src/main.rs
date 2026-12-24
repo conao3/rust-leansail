@@ -1,4 +1,6 @@
+mod backend;
 mod capabilities;
+mod doctor;
 #[cfg(test)]
 mod dst;
 mod framing;
@@ -7,11 +9,12 @@ mod host;
 mod index_cache;
 mod lifecycle;
 mod recovery;
+mod toolchain;
 
 use std::path::PathBuf;
 use std::time::Duration;
 
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 
 #[derive(Parser)]
 #[command(version, about = "A Rust host for the Lean language server")]
@@ -40,19 +43,41 @@ enum Command {
         #[command(subcommand)]
         command: ServerCommand,
     },
+    /// Start the LSP host over stdio (short for `server run-server`)
+    Serve(ServeOptions),
+    /// Check the backend, the project toolchain and the index cache
+    Doctor {
+        #[command(flatten)]
+        backend: BackendOptions,
+    },
+}
+
+#[derive(Args)]
+struct BackendOptions {
+    /// Path to the native Lean backend executable.
+    /// Defaults to LEANSAIL_BACKEND, then leansail-backend next to leansail, then on PATH
+    #[arg(long)]
+    backend: Option<PathBuf>,
+}
+
+#[derive(Args)]
+struct ServeOptions {
+    #[command(flatten)]
+    backend: BackendOptions,
+    /// Maximum time in milliseconds to drain and stop the backend after exit or stdin EOF
+    #[arg(long, default_value_t = 5_000, value_parser = clap::value_parser!(u64).range(1..))]
+    shutdown_timeout_ms: u64,
 }
 
 #[derive(Subcommand)]
 enum ServerCommand {
     /// Start the LSP host over stdio and supervise the native Lean backend
-    RunServer {
-        /// Path to the native Lean backend executable
-        #[arg(long, env = "LEANSAIL_BACKEND")]
-        backend: PathBuf,
-        /// Maximum time in milliseconds to drain and stop the backend after exit or stdin EOF
-        #[arg(long, default_value_t = 5_000, value_parser = clap::value_parser!(u64).range(1..))]
-        shutdown_timeout_ms: u64,
-    },
+    RunServer(ServeOptions),
+}
+
+fn serve(options: ServeOptions) -> std::io::Result<i32> {
+    let (path, _) = backend::find(options.backend.backend)?;
+    host::run(&path, Duration::from_millis(options.shutdown_timeout_ms))
 }
 
 fn main() -> std::process::ExitCode {
@@ -66,12 +91,10 @@ fn main() -> std::process::ExitCode {
     };
     let result = match cli.command {
         Command::Server {
-            command:
-                ServerCommand::RunServer {
-                    backend,
-                    shutdown_timeout_ms,
-                },
-        } => host::run(&backend, Duration::from_millis(shutdown_timeout_ms)),
+            command: ServerCommand::RunServer(options),
+        }
+        | Command::Serve(options) => serve(options),
+        Command::Doctor { backend } => doctor::run(backend.backend),
         Command::IndexCache {
             commit,
             prepare_temp,

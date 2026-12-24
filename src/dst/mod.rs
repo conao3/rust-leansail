@@ -283,7 +283,7 @@ impl SimState {
             host_alive: true,
             host_exit_code: None,
             host_disconnected_error: false,
-            session: Session::new(),
+            session: Session::new(|_| None),
             watchdog,
             worker_crashes_left,
             watchdog_crashes_left,

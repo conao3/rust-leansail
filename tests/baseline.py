@@ -70,7 +70,7 @@ def main():
             result = response["error"]
         else:
             if expected_error is not None:
-                raise AssertionError(f"{method} が予期せず成功しました")
+                raise AssertionError(f"{method} succeeded unexpectedly")
             result = response.get("result")
         return result, (time.perf_counter_ns() - start) / 1e6
 

@@ -83,11 +83,14 @@ def fixture():
 
 class ComparisonTests(unittest.TestCase):
     def test_only_diagnostic_array_order_is_normalized(self):
-        first = [{"message": "警告", "severity": 2}, {"message": "情報", "severity": 3}]
+        first = [
+            {"message": "warning", "severity": 2},
+            {"message": "information", "severity": 3},
+        ]
         second = list(reversed(first))
         result = diagnostic_order({digest(first), digest(second)}, [first, second])
         self.assertEqual(result["sha256"], digest(second))
-        changed = [{"message": "別の警告", "severity": 2}]
+        changed = [{"message": "another warning", "severity": 2}]
         with self.assertRaises(AssertionError):
             diagnostic_order({digest(first), digest(changed)}, [first, changed])
         with self.assertRaises(AssertionError):
@@ -95,11 +98,13 @@ class ComparisonTests(unittest.TestCase):
 
     def test_diagnostic_notifications_are_separate_from_request_results(self):
         source, index, prime = fixture()
-        source["sessions"][0]["files"][0]["diagnostics_sha256"] = "途中の通知"
+        source["sessions"][0]["files"][0]["diagnostics_sha256"] = (
+            "intermediate notification"
+        )
         summary = summarize(source, index, prime)
         self.assertEqual(
             set(summary["diagnostic_notification_sha256"][FILES[0]]["upstream"]),
-            {"diagnostics", "途中の通知"},
+            {"diagnostics", "intermediate notification"},
         )
         self.assertEqual(
             summary["equivalence"][FILES[0]][METHODS[0]]["bodies_checked"], 30
@@ -107,12 +112,12 @@ class ComparisonTests(unittest.TestCase):
 
     def test_raw_samples_and_pss_totals(self):
         summary = summarize(*fixture())
-        metric = summary["files"][FILES[0]]["補完反復"]
+        metric = summary["files"][FILES[0]]["Completion, repeated"]
         self.assertEqual(metric["upstream"]["median"], 4)
         self.assertEqual(metric["upstream"]["p95"], 6)
         self.assertEqual(metric["upstream"]["samples"], 10)
         self.assertEqual(metric["ratio_median"], 2)
-        pss = summary["session_metrics"]["3 文書解析直後の全 PSS"]
+        pss = summary["session_metrics"]["Total PSS right after analyzing 3 documents"]
         self.assertEqual(pss["upstream"]["median"], 4)
         self.assertEqual(pss["leansail"]["median"], 5)
         self.assertEqual(pss["ratio_median"], 0.8)
@@ -127,11 +132,13 @@ class ComparisonTests(unittest.TestCase):
         summary = summarize(source, index, prime)
         self.assertEqual(summary["counts"]["upstream"]["documents"]["rejected"], 1)
         self.assertEqual(
-            summary["session_metrics"]["起動から最初の非空診断"]["upstream"]["p95"],
+            summary["session_metrics"]["Startup to first non-empty diagnostics"][
+                "upstream"
+            ]["p95"],
             20,
         )
         outlier["files"][0]["requests"][METHODS[0]]["repeated"][0]["sha256"] = (
-            "異なる本文"
+            "different body"
         )
         with self.assertRaises(AssertionError):
             summarize(source, index, prime)
@@ -144,7 +151,7 @@ class ComparisonTests(unittest.TestCase):
             elif change == "index_source":
                 source["sessions"][1]["index_source"] = "ilean"
             else:
-                prime[change] = "異なるビルド"
+                prime[change] = "different build"
             with self.assertRaises(AssertionError):
                 summarize(source, index, prime)
 

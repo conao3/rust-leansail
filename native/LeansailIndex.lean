@@ -61,9 +61,16 @@ unsafe def startLoadingIndex (referenceData : Std.Mutex ReferenceData) : IO Unit
     if let some cached := cached? then
       if (← IO.ofExcept (cached.getObjValAs? Bool "valid")) then
         let path := System.FilePath.mk (← IO.ofExcept (cached.getObjValAs? String "path"))
-        loadIndexSnapshot path referenceData
-        leansailTrace "index_done" "cache"
-        return
+        -- Another session may remove this generation after the check.
+        let loaded ← try
+          loadIndexSnapshot path referenceData
+          pure true
+        catch error =>
+          IO.eprintln s!"Failed to load index cache: {error}"
+          pure false
+        if loaded then
+          leansailTrace "index_done" "cache"
+          return
     let mut failures := 0
     for path in paths do
       try

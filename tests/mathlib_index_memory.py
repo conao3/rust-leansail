@@ -37,9 +37,9 @@ def mapped_snapshot(pid):
 
 def memory_session(args, label, command, repetition):
     if label != "leansail":
-        raise ValueError("共有ページの検査は leansail を指定してください")
+        raise ValueError("the shared-page check requires --server leansail")
     if args.index_cache_dir is None:
-        raise ValueError("--index-cache-dir に準備済みの索引を指定してください")
+        raise ValueError("--index-cache-dir must name a prepared index")
     prefix = args.output.parent / f"{args.output.stem}-{label}-{repetition}"
     for path in prefix.parent.glob(prefix.name + ".*.jsonl"):
         path.unlink()

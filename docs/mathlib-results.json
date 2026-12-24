@@ -1,6 +1,6 @@
 {
   "inputs": {
-    "素のLean": {
+    "upstream": {
       "mathlib_revision": "56a005855ea17e0b0958f73ec801ae140b0a1679",
       "lean_git_hash": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
       "samples": 10,
@@ -16,7 +16,7 @@
       },
       "scenario": "__main__.session"
     },
-    "改善前": {
+    "before": {
       "mathlib_revision": "56a005855ea17e0b0958f73ec801ae140b0a1679",
       "lean_git_hash": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
       "samples": 10,
@@ -32,7 +32,7 @@
       },
       "scenario": "__main__.session"
     },
-    "改善後": {
+    "after": {
       "mathlib_revision": "56a005855ea17e0b0958f73ec801ae140b0a1679",
       "lean_git_hash": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
       "samples": 10,
@@ -50,19 +50,19 @@
     }
   },
   "counts": {
-    "素のLean": {
+    "upstream": {
       "accepted": 5,
       "rejected": 0,
       "preflight_skips": 2,
       "interrupted": 0
     },
-    "改善前": {
+    "before": {
       "accepted": 5,
       "rejected": 1,
       "preflight_skips": 0,
       "interrupted": 0
     },
-    "改善後": {
+    "after": {
       "accepted": 5,
       "rejected": 6,
       "preflight_skips": 59,
@@ -70,7 +70,7 @@
     }
   },
   "series": {
-    "素のLean": {
+    "upstream": {
       "startup": {
         "median_ms": 6731.764104,
         "p95_ms": 9164.560441,
@@ -837,7 +837,7 @@
         ]
       }
     },
-    "改善前": {
+    "before": {
       "startup": {
         "median_ms": 6903.288149,
         "p95_ms": 7748.603067,
@@ -1603,7 +1603,7 @@
         ]
       }
     },
-    "改善後": {
+    "after": {
       "startup": {
         "median_ms": 7468.921492,
         "p95_ms": 7911.808813,
@@ -2372,5 +2372,5 @@
     }
   },
   "response_parity": true,
-  "response_parity_scope": ["素のLean", "改善前", "改善後"]
+  "response_parity_scope": ["upstream", "before", "after"]
 }

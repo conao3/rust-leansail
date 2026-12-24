@@ -30,7 +30,9 @@ def summarize(source):
         sessions = [
             s for s in source["sessions"] if s["server"] == server and s["accepted"]
         ]
-        assert len(sessions) == source["repetitions"], "採用した反復が揃っていません"
+        assert len(sessions) == source["repetitions"], (
+            "some repetitions have no accepted session"
+        )
         assert len({s["repetition"] for s in sessions}) == len(sessions)
         result["counts"][server] = {
             "accepted": len(sessions),
@@ -100,20 +102,24 @@ def summarize(source):
                 response_hashes.setdefault(method, set()).add(value)
         result["series"][server] = entry
     assert all(len(values) == 1 for values in response_hashes.values()), (
-        "前景要求の応答本文が一致しません"
+        "foreground response bodies differ"
     )
     result["response_parity"] = True
     return result
 
 
 def main():
-    parser = argparse.ArgumentParser(description="並列解析時の要求と PSS を集計する")
+    parser = argparse.ArgumentParser(
+        description="Summarize requests and PSS during parallel analysis"
+    )
     parser.add_argument("source", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     result = summarize(json.loads(args.source.read_text()))
     args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
-    print("| 構成 | 条件 | hover p95 ms | 補完 p95 ms | 診断完了 p95 ms |")
+    print(
+        "| Configuration | Condition | hover p95 ms | completion p95 ms | diagnostics complete p95 ms |"
+    )
     print("|---|---|---:|---:|---:|")
     for server, data in result["series"].items():
         for phase in ["quiet", "busy"]:
@@ -125,7 +131,7 @@ def main():
                 )
                 + " |"
             )
-        print(f"{server}: 合計 PSS 最大 {max(data['peak_total_pss_mib']):.1f} MiB")
+        print(f"{server}: peak total PSS {max(data['peak_total_pss_mib']):.1f} MiB")
 
 
 if __name__ == "__main__":

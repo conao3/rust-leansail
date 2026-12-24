@@ -30,7 +30,7 @@ leansail is a drop-in replacement for `lean --server` in Lean 4.35.0 projects. Y
 
 It answers the slow requests faster on large projects. On Mathlib, repeated document highlight, semantic tokens, completion and workspace symbol search take a fraction of the upstream time, the project index is ready sooner, and the server uses less memory. The rules for the LSP lifecycle, client capabilities and stale responses are written in Lean, proved there, and compiled into the Rust host with [leanfran](https://github.com/conao3/lean-leanfran). Tests compare its responses with upstream across all 59 upstream protocol entries, and real Emacs and Neovim sessions check the editor experience.
 
-leansail supports Lean 4.35.0 only. Its backend embeds `Lean.Server` from that release, so start it in Lean 4.35.0 projects. The Nix flake builds for x86_64-linux and aarch64-darwin, and CI runs on Linux.
+leansail supports Lean 4.35.0 only. Its backend embeds `Lean.Server` from that release, so start it in Lean 4.35.0 projects. The Nix flake supports x86_64-linux and aarch64-darwin. CI runs every check on Linux, and builds the package, runs the Rust tests and runs `leansail doctor` on macOS.
 
 The name pairs `Lean` with a 4-letter English word (`sail`, from sailing-ship terminology), matching the naming pattern of its sibling Rust tools for Lean 4 ([Leankeel](https://github.com/conao3/rust-leankeel) and [Leanwake](https://github.com/conao3/rust-leanwake)).
 
@@ -64,6 +64,8 @@ make -C native build
 export LEANSAIL_BACKEND="$PWD/native/.lake/build/bin/leansail-backend"
 ```
 
+leansail looks for the backend in this order: `--backend`, `LEANSAIL_BACKEND`, `leansail-backend` in the directory of the `leansail` executable, and `leansail-backend` on PATH.
+
 The Nix package bundles the native backend and its matching Lean toolchain.
 
 ```bash
@@ -75,26 +77,32 @@ On older Nix versions, the subcommand is `nix profile install`.
 To run it without installing:
 
 ```bash
-nix run github:conao3/rust-leansail -- server run-server
+nix run github:conao3/rust-leansail -- serve
 ```
 
 Start the server from the root of a Lean 4.35.0 project. It speaks LSP on stdio:
 
 ```bash
-leansail server run-server
+leansail serve
 ```
+
+`leansail server run-server` is the long form of the same command and takes the same options.
 
 If the project has dependencies (for example Mathlib), let Lake supply their paths:
 
 ```bash
-lake env leansail server run-server
+lake env leansail serve
 ```
+
+To check the backend, the project's `lean-toolchain` and the index cache directory, run `leansail doctor` in the project. It exits with status 1 when a check fails.
+
+When the `lean-toolchain` of the opened project names another Lean version, leansail shows one warning in the editor and keeps running.
 
 The host gives the backend five seconds to drain and exit after the client sends
 an exit notification or closes stdin. To use a different grace period:
 
 ```bash
-leansail server run-server --shutdown-timeout-ms 2000
+leansail serve --shutdown-timeout-ms 2000
 ```
 
 On timeout, the host reports the error on stderr, terminates the backend process
@@ -104,13 +112,14 @@ group (including its workers), and exits with status 255.
 
 | Variable | Purpose |
 | --- | --- |
-| `LEANSAIL_BACKEND` | Default path to the `leansail-backend` executable when `--backend` is omitted. |
+| `LEANSAIL_BACKEND` | Path to the `leansail-backend` executable when `--backend` is omitted. |
 | `LEANSAIL_INDEX_CACHE_DIR` | Directory for persistent project index snapshots. Defaults to `$XDG_CACHE_HOME/leansail/index` when `XDG_CACHE_HOME` is non-empty and absolute, or `$HOME/.cache/leansail/index` otherwise. |
+| `LEANSAIL_INDEX_CACHE_GENERATIONS` | Number of index snapshots to keep per working directory (default: 3). Saving a snapshot removes older ones of the same directory. A Mathlib snapshot takes about 420 MiB. |
 | `LEANSAIL_TRACE` | File path prefix for per-PID JSONL timing traces (`<prefix>.<pid>.jsonl`). Empty values are ignored, and trace write failures disable tracing without interrupting the session. |
 
 ## Editor setup
 
-leansail is verified with Emacs 31.1 / Eglot 1.24.31 and the built-in LSP client of Neovim 0.12.6. Put `leansail` on PATH and open a file in a Lean 4.35.0 project. With dependency libraries, change the commands below to `lake env leansail server run-server`.
+leansail is verified with Emacs 31.1 / Eglot 1.24.31 and the built-in LSP client of Neovim 0.12.6. Put `leansail` on PATH and open a file in a Lean 4.35.0 project. With dependency libraries, change the commands below to `lake env leansail serve`.
 
 ### Emacs / Eglot
 
@@ -119,7 +128,7 @@ leansail is verified with Emacs 31.1 / Eglot 1.24.31 and the built-in LSP client
 (define-derived-mode leansail-lean-mode prog-mode "Lean")
 (add-to-list 'auto-mode-alist '("\\.lean\\'" . leansail-lean-mode))
 (add-to-list 'eglot-server-programs
-             '(leansail-lean-mode . ("leansail" "server" "run-server")))
+             '(leansail-lean-mode . ("leansail" "serve")))
 (add-hook 'leansail-lean-mode-hook #'eglot-ensure)
 (add-hook 'kill-emacs-hook #'eglot-shutdown-all)
 ```
@@ -155,7 +164,7 @@ vim.api.nvim_create_autocmd("FileType", {
   callback = function()
     vim.lsp.start({
       name = "leansail",
-      cmd = { "leansail", "server", "run-server" },
+      cmd = { "leansail", "serve" },
       root_dir = vim.fs.root(0, { "lakefile.toml", "lakefile.lean", "lean-toolchain", ".git" }),
       exit_timeout = 10000,
     })
@@ -209,7 +218,7 @@ Medians for `IntegralEqImproper.lean`. Ratios are upstream / leansail; above 1 m
 
 Hover, plainGoal and time to first diagnostics stay close to upstream. Startup to index ready comes from separate sessions that don't open documents. For all 3 documents and all completed runs, the first and repeated response bodies and the completion resolve results match upstream.
 
-The [full benchmark](docs/mathlib-benchmark.md#%E6%9C%AC%E5%AE%B6%E3%81%A8%E3%81%AE%E6%AF%94%E8%BC%83) has p95 values, references and definition, the other 2 documents, accepted and excluded runs, JSON, graphs and reproduction steps (in Japanese). The repository maintains two Mathlib benchmark suites with distinct roles:
+The [full benchmark](docs/mathlib-benchmark.md#comparison-with-upstream) has p95 values, references and definition, the other 2 documents, accepted and excluded runs, JSON, graphs and reproduction steps. The repository maintains two Mathlib benchmark suites with distinct roles:
 
 - [docs/mathlib-benchmark.md](docs/mathlib-benchmark.md) (`make bench-mathlib` and related `tests/mathlib*.py` drivers) records the dedicated 6-core helios reference measurements, including multi-document PSS memory, startup and index-ready timelines, and cross-server response body equivalence.
 - [results/README.md](results/README.md) (`make bench-mathlib-upstream`, `tests/bench_mathlib_upstream.py`) provides a reproducible warm-cache comparison harness for CI or shared VMs that fetches cached Mathlib build artifacts without rebuilding Mathlib from source.
@@ -236,9 +245,9 @@ The native Watchdog manages per-file workers. This boundary stays in place based
 - **Upstream protocol comparison.** `make check-acceptance` sends the same documents and requests to `lean --server` and leansail and compares all 59 upstream protocol entries: 34 requests, 10 client notifications, 3 server→client requests, 2 server notifications and 10 Widget RPC calls. All 59 match.
 - **Real editors.** `make check-editors` drives pinned Emacs / Eglot and Neovim through startup, diagnostics, hover, go to definition, completion, goal display, continuous typing, close and reopen, and exit, and compares the results with upstream.
 - **LSP conformance.** The [lsp-touchstone](https://github.com/conao3/rust-lsp-touchstone) strict client checks a real session with 0 errors and 0 warnings on both sides.
-- **In-process deterministic simulation (`src/dst/`).** `cargo test` runs 36 Rust tests: 26 unit and deterministic property-based tests plus 10 in-process DST scenarios that cross-check exhaustive state-space exploration against Sleep Sets DPOR across concurrent edits, cancellations, FileWorker crashes (including in-flight fatal progress races), capability gating, Watchdog crashes, post-exit pipe closure and multi-file interleavings.
+- **In-process deterministic simulation (`src/dst/`).** `cargo test` runs 44 Rust tests: 34 unit and deterministic property-based tests plus 10 in-process DST scenarios that cross-check exhaustive state-space exploration against Sleep Sets DPOR across concurrent edits, cancellations, FileWorker crashes (including in-flight fatal progress races), capability gating, Watchdog crashes, post-exit pipe closure and multi-file interleavings.
 - **Transport, cancellation, and fault recovery.** Integration tests cover partial and multi-megabyte frames, 64 MiB frame limits, malformed messages, request ID reuse, cancellation during shutdown, persistent index cache permissions (`0700`) and parent-PID guards, and forced shutdown of a backend process group with child workers. Separate fault tests kill real FileWorker and Watchdog processes across 5 failure scenarios (`worker_idle`, `worker_pending`, `worker_inflight_race`, `watchdog_idle`, and `watchdog_pending`) and verify worker recovery and disconnect diagnostics.
-- **Proofs.** `make check` checks 33 leanfran theorems and 6 native backend equivalence theorems. After building them, it runs leankeel with all 6 deny rules on `lean/LeanRustGen`, `audit/Audit`, and `native/Leansail{Completion,Symbols,Trace,Highlight}.lean`, and with `native/leankeel.toml` on `native/{Main,LeansailIndex}.lean`. `make audit` audits the leanfran theorems with leanassay.
+- **Proofs.** `make check` checks 41 leanfran theorems and 6 native backend equivalence theorems. After building them, it runs leankeel with all 6 deny rules on `lean/LeanRustGen`, `audit/Audit`, and `native/Leansail{Completion,Symbols,Trace,Highlight}.lean`, and with `native/leankeel.toml` on `native/{Main,LeansailIndex}.lean`. `make audit` audits the leanfran theorems with leanassay and checks the table of results in [AGENTS.md](AGENTS.md).
 
 [docs/verification.md](docs/verification.md) has the commands, result files, the editor comparison table, error codes and the lsp-touchstone findings. [docs/acceptance.md](docs/acceptance.md) has the per-entry protocol results.
 
@@ -247,7 +256,7 @@ The native Watchdog manages per-file workers. This boundary stays in place based
 ```bash
 nix develop
 make build
-target/debug/leansail server run-server \
+target/debug/leansail serve \
   --backend "$PWD/native/.lake/build/bin/leansail-backend"
 ```
 
@@ -258,11 +267,11 @@ nix develop --command make check
 nix build
 ```
 
-`audit/` runs [leanassay](https://github.com/conao3/lean-leanassay) at `da091b2d76c449ecb2894de1e7f9650c5a2edb0f` on the generated functions called by Rust. Run `make audit` after changing one of them or its theorems: it fails when a mutant changes a tested result while satisfying every theorem, when a theorem's hypotheses receive no satisfying input, or when a function has no theorem that refutes a mutant.
+`audit/` runs [leanassay](https://github.com/conao3/lean-leanassay) at `da091b2d76c449ecb2894de1e7f9650c5a2edb0f` on the generated functions called by Rust. Run `make audit` after changing one of them or its theorems: it fails when a mutant changes a tested result while satisfying every theorem, when a theorem's hypotheses receive no satisfying input, when a function has no theorem that refutes a mutant, or when the results differ from the table in [AGENTS.md](AGENTS.md).
 
-`make check` builds the native backend and the Rust host, then runs format, Clippy, the Lean theorems, Rust unit tests, regression checks, `make check-acceptance` and `make check-editors`. CI runs `make check`, `nix build` and `make check-protocol`. `make bench-mathlib` and the other `bench-mathlib-*` targets measure performance on Mathlib; see [docs/mathlib-benchmark.md](docs/mathlib-benchmark.md).
+`make check` builds the native backend and the Rust host, then runs format, Clippy, the Lean theorems, Rust unit tests, regression checks, `make check-acceptance` and `make check-editors`. CI runs `make check`, `make audit`, `nix build` and `make check-protocol` on Linux, and `nix build` and `leansail doctor` on macOS. `make bench-mathlib` and the other `bench-mathlib-*` targets measure performance on Mathlib; see [docs/mathlib-benchmark.md](docs/mathlib-benchmark.md).
 
-When you change Lean definitions, commit `lean/` and `.leanfran/rust/cache/` together. The pinned leanfran of the development environment generates them, and Rust builds that use the cache read the generated code.
+When you change Lean definitions, run `nix develop --command make sync` and commit `lean/`, `.leanfran/rust/cache/` and `leanfran.manifest.json` together. The pinned leanfran of the development environment generates them, and Rust builds that use the cache read the generated code.
 
 ## Release
 
@@ -272,6 +281,11 @@ Use `minor` or `major` for a larger version bump.
 ```sh
 gh workflow run release.yml --repo conao3/rust-leansail --ref master -f version_bump=patch
 ```
+
+The workflow requires a successful CI run on the released commit. The version commit
+of a release does not start CI by itself; run it with
+`gh workflow run ci.yml --repo conao3/rust-leansail --ref master` before releasing
+again from that commit.
 
 ## License
 

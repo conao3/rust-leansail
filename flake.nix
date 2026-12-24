@@ -28,9 +28,10 @@
       perSystem =
         { pkgs, system, ... }:
         let
+          inherit ((pkgs.lib.importTOML ./Cargo.toml).package) version;
           backend = pkgs.stdenv.mkDerivation {
             pname = "leansail-backend";
-            version = "0.1.1";
+            inherit version;
             src = pkgs.lib.fileset.toSource {
               root = ./native;
               fileset = pkgs.lib.fileset.unions [
@@ -53,7 +54,7 @@
           craneLib = inputs.crane.mkLib pkgs;
           hostArgs = {
             pname = "leansail";
-            version = "0.1.1";
+            inherit version;
             src = pkgs.lib.fileset.toSource {
               root = ./.;
               fileset = pkgs.lib.fileset.unions [
@@ -103,6 +104,7 @@
               pkgs.emacs-nox
               pkgs.neovim
               inputs.leanfran.packages.${system}.leanfran
+              inputs.leanfran.packages.${system}.cargo-leanfran
               inputs.touchstone.packages.${system}.default
             ]
             ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.procps ];

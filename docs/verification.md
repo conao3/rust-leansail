@@ -10,10 +10,10 @@ Leansail checks its behavior against upstream `lean --server` from the same Lean
 | `nix develop --command make check-acceptance` | The upstream protocol comparison, cancellation and fault recovery |
 | `nix develop --command make check-editors` | Real Emacs and Neovim sessions against upstream |
 | `nix develop --command make check-protocol` | The lsp-touchstone strict client |
-| `nix develop --command make audit` | The audit of the leanfran theorems with leanassay, on the developer's machine after a change to a generated function or a theorem |
+| `nix develop --command make audit` | The audit of the leanfran theorems with leanassay, and that its results match the table in [AGENTS.md](../AGENTS.md) |
 | `nix build` | The packaged binary with its bundled backend |
 
-CI runs `make check`, `nix build` and `make check-protocol`. Since `make check` includes the checks of `make check-editors`, CI also runs the real editor checks. It caches the Nix store paths built from source (`.github/scripts/nix-cache.sh`) and the stamps of the audit modules that passed.
+CI runs `make check`, `make audit`, `nix build` and `make check-protocol` on Linux. On macOS, it builds the package, which also runs the Rust tests, and runs `leansail doctor`. The parent-death signal is specific to Linux, so on macOS the host stops the backend only by closing its input and killing its process group. Since `make check` includes the checks of `make check-editors`, CI also runs the real editor checks. It caches the Nix store paths built from source (`.github/scripts/nix-cache.sh`) and the stamps of the audit modules that passed.
 
 ## What `make check` runs
 
@@ -23,14 +23,14 @@ The leankeel check of `audit/Audit` elaborates every mutant. Its result depends 
 
 The checks are:
 
-- generated-code freshness checks on `lean/` and `.leanfran/rust/cache/` (`git diff --exit-code` and untracked file checks)
+- generated-code freshness checks on `lean/`, `.leanfran/rust/cache/` and `leanfran.manifest.json` (`make sync`, then `git diff --exit-code` and untracked file checks)
 - format and lint checks (`nix fmt -- --ci`, `ruff check tests`, `ruff format --check tests`, and `cargo clippy --all-targets -- -D warnings`)
-- 33 leanfran theorems (`10` lifecycle, `8` capabilities, `10` recovery, and `5` index cache) and 6 native backend equivalence theorems (`4` highlight, `1` completion, and `1` workspace symbols), followed by `leankeel` checks across `lean/LeanRustGen`, `audit/Audit`, `native/Leansail{Completion,Symbols,Trace,Highlight}.lean` (`leankeel.toml`), and `native/{Main,LeansailIndex}.lean` (`native/leankeel.toml`)
-- 36 Rust `#[test]` functions (`26` unit and deterministic property-based tests plus `10` in-process deterministic simulation tests in `src/dst/` comparing full exploration with Sleep Sets DPOR)
-- Python benchmark and report unit tests (`tests/mathlib_upstream_report_test.py` and `tests/bench_mathlib_upstream_test.py`)
-- persistent index cache checks (`tests/index_cache.py`), workspace symbol parity checks (`tests/workspace_symbols.py`), and identifier completion parity checks (`tests/completion.py`)
+- 41 leanfran theorems (`16` lifecycle, `8` capabilities, `12` recovery, and `5` index cache) and 6 native backend equivalence theorems (`4` highlight, `1` completion, and `1` workspace symbols), followed by `leankeel` checks across `lean/LeanRustGen`, `audit/Audit`, `native/Leansail{Completion,Symbols,Trace,Highlight}.lean` (`leankeel.toml`), and `native/{Main,LeansailIndex}.lean` (`native/leankeel.toml`)
+- 44 Rust `#[test]` functions (`34` unit and deterministic property-based tests plus `10` in-process deterministic simulation tests in `src/dst/` comparing full exploration with Sleep Sets DPOR)
+- Python unit tests for benchmarks, reports and the audit table (`tests/mathlib_upstream_report_test.py`, `tests/bench_mathlib_upstream_test.py` and `tests/audit_table_test.py`)
+- persistent index cache checks, including the limit on generations (`tests/index_cache.py`), workspace symbol parity checks (`tests/workspace_symbols.py`), and identifier completion parity checks (`tests/completion.py`)
 - 5 capability communication test cases (`tests/capabilities.py`, plus a Linux PID-namespace PID 1 session when user namespaces are available)
-- transport, framing, and lifecycle boundary checks (`tests/transport.py`) and multi-megabyte / 64 MiB frame-limit checks (`tests/large_frames.py`)
+- transport, framing, lifecycle boundary, `serve`, `doctor` and backend discovery checks (`tests/transport.py`) and multi-megabyte / 64 MiB frame-limit checks (`tests/large_frames.py`)
 - regression checks for the existing 11 request kinds, plus edits, UTF-16, multiple files, and lifecycle termination (`tests/baseline.py`)
 - semantic tokens checks: repeated requests on the same version, edits, reopening, UTF-16, and the transition from partial responses to completion, all compared against upstream (`tests/semantic_tokens.py`)
 - the checks of `make check-acceptance` (`tests/conformance.py` and `tests/recovery.py`) and `make check-editors` (`tests/editors.py`)
@@ -70,13 +70,15 @@ The check also covers cancellation, stale requests after edits, and fault checks
 
 | Situation | Leansail's behavior |
 | --- | --- |
-| Request after `$/cancelRequest` | Returns `-32800` |
-| Request invalidated by an edit | Returns `-32801` |
+| Request after `$/cancelRequest` | Returns `-32800` (`Request was cancelled`) |
+| Request that names a document, including `completionItem/resolve` and `codeAction/resolve`, invalidated by an edit | Returns `-32801` (`Document changed`) |
+| Request other than `initialize` before initialization completes | Returns `-32002` |
+| Repeated `initialize`, request after shutdown or invalid JSON-RPC envelope | Returns `-32600` |
 | Request on the latest document | Returns the latest type |
 | FileWorker crash | Forwards the fatal `$/lean/fileProgress` and `-32902` for requests crashed on that worker. When a current-version request is already in flight (`fatalDecision` returns `restartNow`), sends an immediate synthetic empty-edit `didChange` on the current version so Watchdog restarts the worker without stalling; when idle (`markCrashed`), marks the document crashed and restarts it before the next request (`restartWorker`). |
 | Watchdog crash | Sends `-32603` (including the disconnect cause) to pending requests and `window/showMessage` to the client, then exits with code 255 |
 
-`tests/recovery.py` checks 5 Leansail fault scenarios (`worker_idle`, `worker_pending`, `worker_inflight_race`, `watchdog_idle`, and `watchdog_pending`) plus the upstream worker baseline, backed by 10 Lean recovery theorems in `src/recovery.rs` (`responseDecision`, `restartWorker`, and `fatalDecision`).
+`tests/recovery.py` checks 5 Leansail fault scenarios (`worker_idle`, `worker_pending`, `worker_inflight_race`, `watchdog_idle`, and `watchdog_pending`) plus the upstream worker baseline, backed by 12 Lean recovery theorems in `src/recovery.rs` (`responseDecision`, `restartWorker`, `fatalDecision`, and `documentAction`).
 
 ## Real editor comparison
 

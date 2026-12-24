@@ -9,7 +9,7 @@ from mathlib_startup import StartupClient
 
 def probe(args, label, command, repetition):
     if args.index_cache_dir is None:
-        raise ValueError("--index-cache-dir が必要です")
+        raise ValueError("--index-cache-dir is required")
     environment = dict(os.environ, LEANSAIL_INDEX_CACHE_DIR=str(args.index_cache_dir))
     environment.pop("LEAN_WORKER_PATH", None)
     client = StartupClient(command, environment)

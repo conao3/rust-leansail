@@ -137,7 +137,7 @@ def main():
         + "\n"
     )
     print(
-        "補完の全候補・順序・resolve・名前空間・open・別名・private・Unicode・編集・再オープンの一致を確認しました"
+        "Completion candidates, order, resolve, namespaces, open, aliases, private, Unicode, edits and reopening match upstream"
     )
 
 

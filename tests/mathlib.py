@@ -362,7 +362,7 @@ def session(args, label, command, repetition):
                 "textDocument/waitForDiagnostics", {"uri": uri, "version": 1}
             )
             completed = time.perf_counter_ns()
-            print(f"{label} {repetition}: {relative} の解析完了", flush=True)
+            print(f"{label} {repetition}: {relative} analyzed", flush=True)
             diagnostics = [
                 n["params"]
                 for n in client.notifications[notification_offset:]
@@ -458,7 +458,7 @@ def session(args, label, command, repetition):
                     values.append((time.perf_counter_ns() - start) / 1e6)
                 entry["edits"][kind] = {"position": edit_position, **stats(values)}
             result["files"].append(entry)
-            print(f"{label} {repetition}: {relative} の計測完了", flush=True)
+            print(f"{label} {repetition}: {relative} measured", flush=True)
         request("shutdown", None)
         client.notify("exit")
         client.process.stdin.close()
@@ -490,7 +490,7 @@ def session(args, label, command, repetition):
 
 def main(session_runner=session, backend_builder=build_backend):
     parser = argparse.ArgumentParser(
-        description="Mathlib の実ファイルを用いた LSP 比較計測"
+        description="Compare LSP performance on real Mathlib files"
     )
     parser.add_argument("--workspace", type=Path, default=ROOT / "target/mathlib")
     parser.add_argument(
@@ -534,9 +534,11 @@ def main(session_runner=session, backend_builder=build_backend):
         and not args.startup_only
         and args.samples < 2
     ):
-        parser.error("索引の比較は初回と反復を分けるため --samples 2 以上が必要です")
+        parser.error(
+            "index comparisons need --samples 2 or more to separate first and repeated requests"
+        )
     if session_runner != session and (args.profile or args.perf):
-        parser.error("追加のシナリオは通常計測として実行してください")
+        parser.error("run additional scenarios without profiling")
     args.workspace = args.workspace.resolve()
     args.output = args.output.resolve()
     args.host = args.host.resolve()
@@ -545,9 +547,9 @@ def main(session_runner=session, backend_builder=build_backend):
     if args.before_backend:
         args.before_backend = args.before_backend.resolve()
     if args.server and "before" in args.server and not args.before_backend:
-        parser.error("before の計測には --before-backend が必要です")
+        parser.error("--server before requires --before-backend")
     if args.retry_delay <= 0 or args.max_attempts < 1:
-        parser.error("再試行の間隔と上限は正数にしてください")
+        parser.error("the retry delay and the attempt limit must be positive")
     if args.toolchain:
         args.toolchain = args.toolchain.resolve()
         os.environ["PATH"] = (
@@ -555,9 +557,11 @@ def main(session_runner=session, backend_builder=build_backend):
         )
         os.environ["LEAN_SYSROOT"] = str(args.toolchain)
     if args.samples < 1 or args.repetitions < 1 or args.edits < 2 or args.edits % 2:
-        parser.error("標本と反復は正数、編集回数は 2 以上の偶数にしてください")
+        parser.error(
+            "samples and repetitions must be positive, and edits must be an even number of at least 2"
+        )
     if platform.system() != "Linux":
-        parser.error("RSS と負荷の計測には Linux の /proc が必要です")
+        parser.error("measuring RSS and load requires /proc on Linux")
     lean = args.toolchain / "bin/lean" if args.toolchain else "lean"
     lean_hash = run([lean, "--githash"], ROOT, capture_output=True).stdout.strip()
     if lean_hash != "eb6cafb7290e8bd5f2937522d8d804f58f02bafc":
@@ -661,7 +665,7 @@ def main(session_runner=session, backend_builder=build_backend):
             "before_backend_sha256",
         ]:
             if previous[key] != output[key]:
-                raise ValueError(f"再開時の設定が一致しません: {key}")
+                raise ValueError(f"the resumed run has different settings: {key}")
         output = previous
     for repetition in range(args.repetitions):
         labels = args.server or ["upstream", "leansail"]
@@ -712,7 +716,7 @@ def main(session_runner=session, backend_builder=build_backend):
                             {
                                 "server": label,
                                 "repetition": repetition,
-                                "reason": "操作による中断",
+                                "reason": "interrupted by the user",
                             }
                         )
                         args.output.write_text(
@@ -724,17 +728,17 @@ def main(session_runner=session, backend_builder=build_backend):
                     json.dumps(output, ensure_ascii=False, indent=2) + "\n"
                 )
                 if measured and measured["accepted"]:
-                    print(f"{label} {repetition}: 採用", flush=True)
+                    print(f"{label} {repetition}: accepted", flush=True)
                     break
                 if not args.wait_idle or attempt + 1 == args.max_attempts:
                     if args.continue_incomplete:
-                        print(f"{label} {repetition}: 未計測", flush=True)
+                        print(f"{label} {repetition}: not measured", flush=True)
                         break
                     raise RuntimeError(
-                        "外部負荷が上限を超えました。--resume で再開できます"
+                        "external load exceeded the limit; continue with --resume"
                     )
                 print(
-                    f"{label} {repetition}: 負荷のため {args.retry_delay} 秒後に再試行",
+                    f"{label} {repetition}: external load, retrying in {args.retry_delay} seconds",
                     flush=True,
                 )
                 time.sleep(args.retry_delay)

@@ -22,14 +22,14 @@
         {
           "name": "leansail::lifecycle::model",
           "source": "src/lifecycle.rs",
-          "hash": "dfec4cb22a5f61e445aa1c8c073722e29937eb67baaa5211705e5ad48aa2b3da",
-          "files": [".leanfran/rust/cache/dfec4cb22a5f61e445aa1c8c073722e29937eb67baaa5211705e5ad48aa2b3da.rs"]
+          "hash": "8c11ced7b26c1d7f7298c89d6da49d489568008ef39be89229f32fe9b394d377",
+          "files": [".leanfran/rust/cache/8c11ced7b26c1d7f7298c89d6da49d489568008ef39be89229f32fe9b394d377.rs"]
         },
         {
           "name": "leansail::recovery::model",
           "source": "src/recovery.rs",
-          "hash": "c85525c67d490cab321804c4c0a129b36386cb25161429957470a00a6d2269ec",
-          "files": [".leanfran/rust/cache/c85525c67d490cab321804c4c0a129b36386cb25161429957470a00a6d2269ec.rs"]
+          "hash": "d100c113e2fea6c61432c183d12125b5d7c313f26a3f59c43557663f009a6797",
+          "files": [".leanfran/rust/cache/d100c113e2fea6c61432c183d12125b5d7c313f26a3f59c43557663f009a6797.rs"]
         }
       ],
       "files": []

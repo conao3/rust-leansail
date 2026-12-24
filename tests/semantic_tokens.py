@@ -109,7 +109,7 @@ def main():
         + "\n"
     )
     print(
-        "semantic tokens の再利用・編集・再オープン・部分応答・UTF-16 の比較に成功しました"
+        "Semantic tokens reuse, edits, reopening, partial responses and UTF-16 match upstream"
     )
 
 

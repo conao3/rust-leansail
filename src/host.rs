@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use crate::framing;
 use crate::gate::{Action, Gate};
 use crate::recovery::{Recovery, ServerAction};
+use crate::toolchain;
 
 struct Trace(Option<std::fs::File>);
 
@@ -272,23 +273,35 @@ fn request_id(value: &Value) -> bool {
     value.is_string() || value.is_i64() || value.is_u64()
 }
 
+fn response_error(error: &Value) -> bool {
+    (error["code"].is_i64() || error["code"].is_u64()) && error["message"].is_string()
+}
+
 fn parse_message(body: &[u8]) -> Result<Value, (Value, i32, &'static str)> {
     let message: Value =
         serde_json::from_slice(body).map_err(|_| (Value::Null, -32700, "Invalid JSON syntax"))?;
     // LSP uses individual JSON-RPC messages, not batches. Validate the envelope
-    // before looking up IDs, but leave method parameters and results to Lean.
+    // before looking up IDs, but leave the contents of parameters and results to Lean.
     let has_result = message.get("result").is_some();
     let has_error = message.get("error").is_some();
+    // Clients may send null instead of omitting params.
+    let structured_params = message
+        .get("params")
+        .is_none_or(|params| params.is_object() || params.is_array() || params.is_null());
     let id = message.as_object().and_then(|obj| obj.get("id"));
     let valid = message["jsonrpc"] == "2.0"
         && match message.as_object().and_then(|obj| obj.get("method")) {
             Some(method) => {
-                method.is_string() && !has_result && !has_error && id.is_none_or(request_id)
+                method.is_string()
+                    && !has_result
+                    && !has_error
+                    && id.is_none_or(request_id)
+                    && structured_params
             }
             None => {
                 id.is_some_and(|id| id.is_null() || request_id(id))
                     && (has_result ^ has_error)
-                    && (!has_error || message["error"].is_object())
+                    && (!has_error || response_error(&message["error"]))
             }
         };
     if !valid {
@@ -301,8 +314,13 @@ fn parse_message(body: &[u8]) -> Result<Value, (Value, i32, &'static str)> {
     Ok(message)
 }
 
+/// Returns a warning about the project named by an initialize request, if any.
+pub(crate) type ProjectCheck = fn(&Value) -> Option<String>;
+
 #[derive(Clone)]
 pub(crate) struct Session {
+    project_check: ProjectCheck,
+    warning: Option<String>,
     gate: Gate,
     recovery: Recovery,
     closed: bool,
@@ -310,8 +328,10 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(project_check: ProjectCheck) -> Self {
         Self {
+            project_check,
+            warning: None,
             gate: Gate::new(),
             recovery: Recovery::default(),
             closed: false,
@@ -423,6 +443,9 @@ impl Session {
                 self.recovery.observe_cancellation(&message);
                 match self.gate.client(&message) {
                     Action::Forward => {
+                        if message["method"] == "initialize" {
+                            self.warning = (self.project_check)(&message);
+                        }
                         if backend.is_open()
                             && !forward(backend, self.recovery.client(&message), body)?
                             && !self.gate.exited()
@@ -490,7 +513,17 @@ impl Session {
                     body
                 };
                 match self.gate.server(&message) {
-                    Action::Forward => self.write_client(stdout, &body)?,
+                    Action::Forward => {
+                        self.write_client(stdout, &body)?;
+                        if self.gate.ready()
+                            && let Some(warning) = self.warning.take()
+                        {
+                            let notification = json!({"jsonrpc":"2.0",
+                                "method":"window/showMessage",
+                                "params":{"type":2,"message":warning}});
+                            self.write_client(stdout, &serde_json::to_vec(&notification)?)?;
+                        }
+                    }
                     Action::Drop => {}
                     Action::Reply(reply) => {
                         if backend.is_open()
@@ -718,7 +751,7 @@ pub fn run(path: &Path, shutdown_timeout: Duration) -> io::Result<i32> {
     });
     thread::spawn(move || pump(io::stdin().lock(), client_events, true));
     thread::spawn(move || pump(BufReader::new(output), events, false));
-    let mut session = Session::new();
+    let mut session = Session::new(toolchain::project_warning);
     let mut stdout = io::BufWriter::new(io::stdout().lock());
     loop {
         let wait = if let Some(closed) = sink.closed {
@@ -812,7 +845,7 @@ mod tests {
     }
 
     fn running() -> (Session, Output) {
-        let mut session = Session::new();
+        let mut session = Session::new(|_| None);
         let mut output = Output::default();
         output.send(
             &mut session,
@@ -914,7 +947,7 @@ mod tests {
 
     #[test]
     fn invalid_envelopes_do_not_enter_the_lifecycle_or_pending_table() {
-        let mut session = Session::new();
+        let mut session = Session::new(|_| None);
         let mut output = Output::default();
         for bad in [
             json!(null),
@@ -925,16 +958,25 @@ mod tests {
             json!({"jsonrpc":"2.0","id":1,"method":"initialize","result":null}),
             json!({"jsonrpc":"2.0","id":1,"method":null}),
             json!({"jsonrpc":"2.0","id":1}),
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":"text"}),
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":7}),
+            json!({"jsonrpc":"2.0","id":1,"error":{"message":"no code"}}),
+            json!({"jsonrpc":"2.0","id":1,"error":{"code":"1","message":"text code"}}),
+            json!({"jsonrpc":"2.0","id":1,"error":{"code":1.5,"message":"fraction"}}),
+            json!({"jsonrpc":"2.0","id":1,"error":{"code":1}}),
         ] {
             output.send(&mut session, bad, true);
         }
         assert!(session.pending_ids().is_empty());
         assert!(output.sink.frames.is_empty());
         let replies = output.replies();
-        assert_eq!(replies.len(), 8);
+        assert_eq!(replies.len(), 14);
         assert!(replies.iter().all(|reply| reply["error"]["code"] == -32600));
         assert_eq!(
-            replies.iter().map(|reply| &reply["id"]).collect::<Vec<_>>(),
+            replies[..8]
+                .iter()
+                .map(|reply| &reply["id"])
+                .collect::<Vec<_>>(),
             [
                 &Value::Null,
                 &Value::Null,
@@ -946,15 +988,52 @@ mod tests {
                 &json!(1),
             ]
         );
+        assert!(replies[8..].iter().all(|reply| reply["id"] == 1));
         output.send(
             &mut session,
-            json!({"jsonrpc":"2.0","id":1,"method":"initialize"}),
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":null}),
             true,
         );
         assert_eq!(session.pending_ids(), [json!(1)]);
         // A malformed envelope whose ID collides with an in-flight request falls back to null.
         output.send(&mut session, json!({"jsonrpc":"2.0","id":1}), true);
-        assert_eq!(output.replies()[8]["id"], Value::Null);
+        assert_eq!(output.replies()[14]["id"], Value::Null);
+    }
+
+    #[test]
+    fn project_warning_follows_the_successful_initialize_response_once() {
+        let mut session = Session::new(|message| {
+            message["params"]["rootUri"]
+                .as_str()
+                .map(|uri| format!("check {uri}"))
+        });
+        let mut output = Output::default();
+        for reply in [
+            json!({"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"retry"}}),
+            json!({"jsonrpc":"2.0","id":1,"result":{"capabilities":{}}}),
+        ] {
+            output.send(
+                &mut session,
+                json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file:///a"}}),
+                true,
+            );
+            output.send(&mut session, reply, false);
+        }
+        output.send(
+            &mut session,
+            json!({"jsonrpc":"2.0","method":"$/lean/extension"}),
+            false,
+        );
+        let replies = output.replies();
+        assert_eq!(replies.len(), 4);
+        assert!(replies[0].get("error").is_some());
+        assert!(replies[1].get("result").is_some());
+        assert_eq!(
+            replies[2],
+            json!({"jsonrpc":"2.0","method":"window/showMessage",
+                "params":{"type":2,"message":"check file:///a"}})
+        );
+        assert_eq!(replies[3]["method"], "$/lean/extension");
     }
 
     struct BrokenPipeWriter;
@@ -1120,7 +1199,10 @@ mod tests {
         let mut raw = dir.as_os_str().to_os_string();
         raw.push("/");
         let mut prefix_bytes = b"trace-".to_vec();
-        prefix_bytes.push(0xff);
+        // macOS file systems reject names that are not UTF-8.
+        if cfg!(target_os = "linux") {
+            prefix_bytes.push(0xff);
+        }
         raw.push(std::ffi::OsString::from_vec(prefix_bytes));
         let mut trace = Trace::from_path(Some(raw));
         assert!(trace.0.is_some());
@@ -1174,6 +1256,17 @@ mod tests {
             Some(json!("boom")),
             Some(json!([])),
             Some(json!({"code": -32601, "message": "not found"})),
+            Some(json!({"code": "-32601", "message": "not found"})),
+            Some(json!({"code": -32601})),
+        ];
+        let params_choices = [
+            None,
+            Some(Value::Null),
+            Some(json!({"x": 1})),
+            Some(json!([1])),
+            Some(json!("x")),
+            Some(json!(1)),
+            Some(json!(false)),
         ];
 
         for i in 0..2000 {
@@ -1208,8 +1301,8 @@ mod tests {
                 if let Some(v) = &error_choices[(next() as usize) % error_choices.len()] {
                     obj.insert("error".to_owned(), v.clone());
                 }
-                if (next() & 1) == 1 {
-                    obj.insert("params".to_owned(), json!({"x": 1}));
+                if let Some(v) = &params_choices[(next() as usize) % params_choices.len()] {
+                    obj.insert("params".to_owned(), v.clone());
                 }
                 serde_json::to_vec(&Value::Object(obj)).unwrap()
             };
@@ -1218,11 +1311,16 @@ mod tests {
                 Ok(msg) => {
                     assert!(msg.is_object());
                     assert_eq!(msg["jsonrpc"], "2.0");
-                    let is_request = msg.get("method").is_some_and(Value::is_string)
+                    let structured = msg
+                        .get("params")
+                        .is_none_or(|v| v.is_null() || v.is_object() || v.is_array());
+                    let is_request = structured
+                        && msg.get("method").is_some_and(Value::is_string)
                         && msg.get("id").is_some_and(request_id)
                         && msg.get("result").is_none()
                         && msg.get("error").is_none();
-                    let is_notification = msg.get("method").is_some_and(Value::is_string)
+                    let is_notification = structured
+                        && msg.get("method").is_some_and(Value::is_string)
                         && msg.get("id").is_none()
                         && msg.get("result").is_none()
                         && msg.get("error").is_none();
@@ -1231,7 +1329,9 @@ mod tests {
                             .get("id")
                             .is_some_and(|id| id.is_null() || request_id(id))
                         && (msg.get("result").is_some() ^ msg.get("error").is_some())
-                        && msg.get("error").is_none_or(Value::is_object);
+                        && msg.get("error").is_none_or(|error| {
+                            error["code"].is_i64() && error["message"].is_string()
+                        });
                     assert_eq!(
                         usize::from(is_request)
                             + usize::from(is_notification)

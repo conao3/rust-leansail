@@ -319,7 +319,7 @@ def main():
     finally:
         args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
     print(
-        "FileWorker と Watchdog の障害検査: 待機中・要求中・競合の 5 ケースに成功しました"
+        "FileWorker and Watchdog fault checks passed in 5 idle, pending and race cases"
     )
 
 

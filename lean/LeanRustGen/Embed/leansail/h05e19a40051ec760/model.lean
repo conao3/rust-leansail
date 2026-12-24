@@ -60,4 +60,28 @@ theorem restart_now_requires_match_and_pending (matchesVersion hasPending : Bool
     matchesVersion = true ∧ hasPending = true := by
   cases matchesVersion <;> cases hasPending <;> simp_all [fatalDecision]
 
+inductive DocumentEvent where
+  | opened | changed | closed | other
+  deriving DecidableEq, Repr
+
+inductive DocumentAction where
+  | keep | record | forget
+  deriving DecidableEq, Repr
+
+def documentAction (event : DocumentEvent) (validVersion hasChanges : Bool) : DocumentAction :=
+  match event with
+  | .opened => if validVersion then .record else .keep
+  | .changed => if validVersion && hasChanges then .record else .keep
+  | .closed => .forget
+  | .other => .keep
+
+theorem recorded_iff_valid_update (event : DocumentEvent) (validVersion hasChanges : Bool) :
+    documentAction event validVersion hasChanges = .record ↔
+    validVersion = true ∧ (event = .opened ∨ event = .changed ∧ hasChanges = true) := by
+  cases event <;> cases validVersion <;> cases hasChanges <;> simp [documentAction]
+
+theorem forgotten_iff_closed (event : DocumentEvent) (validVersion hasChanges : Bool) :
+    documentAction event validVersion hasChanges = .forget ↔ event = .closed := by
+  cases event <;> cases validVersion <;> cases hasChanges <;> simp [documentAction]
+
 end model

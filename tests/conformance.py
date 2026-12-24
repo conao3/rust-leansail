@@ -203,9 +203,9 @@ def protocol_session(client):
     )
     assert actions, actions
     resolved = request(
-        "codeAction/resolve", next(a for a in actions if a["title"] == "検証")
+        "codeAction/resolve", next(a for a in actions if a["title"] == "Verify")
     )
-    assert resolved["title"] == "解決済み", resolved
+    assert resolved["title"] == "Resolved", resolved
     for method in [
         "signatureHelp",
         "hover",
@@ -244,7 +244,7 @@ def protocol_session(client):
     request("$/lean/waitForILeans", {})
     session = client.request("$/lean/rpc/connect", {"uri": URI})
     assert isinstance(session["sessionId"], (int, str)), session
-    record("$/lean/rpc/connect", {"sessionId": "セッション"})
+    record("$/lean/rpc/connect", {"sessionId": "session"})
 
     def rpc(method, params):
         return client.request(
@@ -588,20 +588,20 @@ def main():
             candidate_results
         ) ^ {entry["method"] for entry in inventory}
         report["entries"] = [
-            {**entry, "status": "一致", "result": candidate_results[entry["method"]]}
+            {**entry, "status": "match", "result": candidate_results[entry["method"]]}
             for entry in inventory
         ]
         report["matched"] = len(inventory)
         report["excluded"] = []
         report["comparison_rules"] = [
-            "応答本文と配列の順序を比較する。RPC の参照 ID は同一性を保つ連番に変換し、sessionId は接続の成功と同じ接続での呼び出しを検査する。",
-            "server→client 要求の ID と登録 ID を除き、method・params の集合を比較する。要求ごとに元の ID で応答する。",
-            "publishDiagnostics は最終版、fileProgress は版ごとの完了通知を比較する。解析途中の範囲・通知回数・到着順序は実行時刻に依存するため比較対象から除く。",
-            "保存・ファイル監視は import closure の非同期登録を待ちながら通知し、依存文書の古い import を知らせる診断本文を比較する。",
+            "Response bodies and array order are compared. RPC reference IDs become serial numbers that preserve identity, and sessionId is checked by a successful connection and calls on that connection.",
+            "Server-to-client requests are compared as a set of method and params without request and registration IDs. Each request is answered with its original ID.",
+            "publishDiagnostics is compared at the final version and fileProgress by its completion notification per version. Ranges, notification counts and arrival order during analysis depend on timing and are excluded.",
+            "Save and file-watch notifications are sent while the import closure registers asynchronously, and the diagnostic reporting a stale import in the dependent document is compared.",
         ]
     finally:
         args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
-    print("59 項目とキャンセル・編集後の旧要求の比較に成功しました")
+    print("59 protocol entries, cancellation and stale requests after edits passed")
 
 
 if __name__ == "__main__":

@@ -33,7 +33,7 @@
     },
     "files": {
       "Mathlib/MeasureTheory/Integral/IntegralEqImproper.lean": {
-        "ハイライト初回": {
+        "Highlight, first": {
           "upstream": {
             "median": 673.635479,
             "p95": 794.670581,
@@ -49,7 +49,7 @@
           "ratio_median": 5.715964524363419,
           "ratio_p95": 6.549583393327387
         },
-        "ハイライト反復": {
+        "Highlight, repeated": {
           "upstream": {
             "median": 672.3459005,
             "p95": 694.872493,
@@ -65,7 +65,7 @@
           "ratio_median": 727.3664441154467,
           "ratio_p95": 634.9044937557791
         },
-        "semantic tokens 反復": {
+        "Semantic tokens, repeated": {
           "upstream": {
             "median": 74.7164755,
             "p95": 81.904382,
@@ -81,7 +81,7 @@
           "ratio_median": 18.85233887769296,
           "ratio_p95": 8.896034275379115
         },
-        "補完反復": {
+        "Completion, repeated": {
           "upstream": {
             "median": 322.236075,
             "p95": 360.08055,
@@ -97,7 +97,7 @@
           "ratio_median": 4.575399390524786,
           "ratio_p95": 3.6800888558999576
         },
-        "workspace/symbol 反復": {
+        "workspace/symbol, repeated": {
           "upstream": {
             "median": 850.689997,
             "p95": 871.502008,
@@ -113,7 +113,7 @@
           "ratio_median": 9.727070169155933,
           "ratio_p95": 9.748886249642082
         },
-        "参照反復": {
+        "References, repeated": {
           "upstream": {
             "median": 20.872208999999998,
             "p95": 23.427023,
@@ -129,7 +129,7 @@
           "ratio_median": 1.592599598283135,
           "ratio_p95": 1.6476299843184488
         },
-        "定義反復": {
+        "Definition, repeated": {
           "upstream": {
             "median": 21.493465999999998,
             "p95": 22.621529,
@@ -145,7 +145,7 @@
           "ratio_median": 1.6120265538735046,
           "ratio_p95": 1.5722132249640575
         },
-        "hover 反復": {
+        "hover, repeated": {
           "upstream": {
             "median": 1.363562,
             "p95": 1.713168,
@@ -161,7 +161,7 @@
           "ratio_median": 0.9437332834092172,
           "ratio_p95": 1.0955847085953718
         },
-        "plainGoal 反復": {
+        "plainGoal, repeated": {
           "upstream": {
             "median": 1.4457795,
             "p95": 1.751141,
@@ -179,7 +179,7 @@
         }
       },
       "Mathlib/Topology/Algebra/Module/FiniteDimension.lean": {
-        "ハイライト初回": {
+        "Highlight, first": {
           "upstream": {
             "median": 294.766339,
             "p95": 312.368957,
@@ -195,7 +195,7 @@
           "ratio_median": 4.5190397556717095,
           "ratio_p95": 4.7414796902577105
         },
-        "ハイライト反復": {
+        "Highlight, repeated": {
           "upstream": {
             "median": 288.7802735,
             "p95": 296.347391,
@@ -211,7 +211,7 @@
           "ratio_median": 416.04456000426444,
           "ratio_p95": 351.85205224102106
         },
-        "semantic tokens 反復": {
+        "Semantic tokens, repeated": {
           "upstream": {
             "median": 38.285281499999996,
             "p95": 45.192419,
@@ -227,7 +227,7 @@
           "ratio_median": 22.05474357840696,
           "ratio_p95": 22.560304774950666
         },
-        "補完反復": {
+        "Completion, repeated": {
           "upstream": {
             "median": 283.7806585,
             "p95": 402.643248,
@@ -243,7 +243,7 @@
           "ratio_median": 4.766151129518345,
           "ratio_p95": 4.87550327716447
         },
-        "workspace/symbol 反復": {
+        "workspace/symbol, repeated": {
           "upstream": {
             "median": 844.9779035,
             "p95": 876.921669,
@@ -259,7 +259,7 @@
           "ratio_median": 9.596729743077866,
           "ratio_p95": 9.574188096103082
         },
-        "参照反復": {
+        "References, repeated": {
           "upstream": {
             "median": 19.185999,
             "p95": 21.115708,
@@ -275,7 +275,7 @@
           "ratio_median": 1.5214495975386548,
           "ratio_p95": 1.5933446831912188
         },
-        "定義反復": {
+        "Definition, repeated": {
           "upstream": {
             "median": 20.259036000000002,
             "p95": 21.380222,
@@ -291,7 +291,7 @@
           "ratio_median": 1.4881089224161077,
           "ratio_p95": 1.4925997005057892
         },
-        "hover 反復": {
+        "hover, repeated": {
           "upstream": {
             "median": 1.4912995,
             "p95": 6.844079,
@@ -307,7 +307,7 @@
           "ratio_median": 0.9972732628628099,
           "ratio_p95": 4.121747326074388
         },
-        "plainGoal 反復": {
+        "plainGoal, repeated": {
           "upstream": {
             "median": 3.489929,
             "p95": 4.003514,
@@ -325,7 +325,7 @@
         }
       },
       "Mathlib/Tactic.lean": {
-        "ハイライト初回": {
+        "Highlight, first": {
           "upstream": {
             "median": 2.935604,
             "p95": 9.128988,
@@ -341,7 +341,7 @@
           "ratio_median": 2.0195473980028824,
           "ratio_p95": 6.0042817313453645
         },
-        "ハイライト反復": {
+        "Highlight, repeated": {
           "upstream": {
             "median": 1.9927065,
             "p95": 3.285051,
@@ -357,7 +357,7 @@
           "ratio_median": 5.028398359284414,
           "ratio_p95": 5.164143323581612
         },
-        "semantic tokens 反復": {
+        "Semantic tokens, repeated": {
           "upstream": {
             "median": 3.1010375,
             "p95": 4.045649,
@@ -373,7 +373,7 @@
           "ratio_median": 3.2208214605277576,
           "ratio_p95": 2.50782072795099
         },
-        "補完反復": {
+        "Completion, repeated": {
           "upstream": {
             "median": 262.081316,
             "p95": 355.527775,
@@ -389,7 +389,7 @@
           "ratio_median": 3.852456620741184,
           "ratio_p95": 3.865820502675287
         },
-        "workspace/symbol 反復": {
+        "workspace/symbol, repeated": {
           "upstream": {
             "median": 846.3953200000001,
             "p95": 871.17263,
@@ -405,7 +405,7 @@
           "ratio_median": 9.615763977950401,
           "ratio_p95": 9.538456779863852
         },
-        "参照反復": {
+        "References, repeated": {
           "upstream": {
             "median": 19.093137,
             "p95": 21.914199,
@@ -421,7 +421,7 @@
           "ratio_median": 1.5294261833272433,
           "ratio_p95": 1.6631958753966885
         },
-        "定義反復": {
+        "Definition, repeated": {
           "upstream": {
             "median": 19.666694,
             "p95": 25.429877,
@@ -437,7 +437,7 @@
           "ratio_median": 1.4566113664929954,
           "ratio_p95": 1.7153657514070217
         },
-        "hover 反復": {
+        "hover, repeated": {
           "upstream": {
             "median": 1.204835,
             "p95": 2.719275,
@@ -453,7 +453,7 @@
           "ratio_median": 0.9909600551394689,
           "ratio_p95": 1.9324094616662664
         },
-        "plainGoal 反復": {
+        "plainGoal, repeated": {
           "upstream": {
             "median": 1.0858265,
             "p95": 1.219463,
@@ -472,7 +472,7 @@
       }
     },
     "session_metrics": {
-      "起動から最初の非空診断": {
+      "Startup to first non-empty diagnostics": {
         "upstream": {
           "median": 6884.394739,
           "p95": 10684.063518,
@@ -488,7 +488,7 @@
         "ratio_median": 0.9813321416364092,
         "ratio_p95": 1.4688929012982366
       },
-      "起動からプロジェクト索引準備": {
+      "Startup to project index ready": {
         "upstream": {
           "median": 21418.880223,
           "p95": 21545.757323,
@@ -504,7 +504,7 @@
         "ratio_median": 3.880727195234511,
         "ratio_p95": 3.872465668393936
       },
-      "3 文書解析直後の全 PSS": {
+      "Total PSS right after analyzing 3 documents": {
         "upstream": {
           "median": 3596.1552734375,
           "p95": 3604.0263671875,
@@ -520,7 +520,7 @@
         "ratio_median": 1.423541613834992,
         "ratio_p95": 1.4251302515751443
       },
-      "3 文書要求実行後の全 PSS": {
+      "Total PSS after requests on 3 documents": {
         "upstream": {
           "median": 3767.91015625,
           "p95": 3781.935546875,
@@ -695,15 +695,15 @@
     },
     "diagnostic_equivalence": {
       "Mathlib/MeasureTheory/Integral/IntegralEqImproper.lean": {
-        "comparison": "配列の順序も一致",
+        "comparison": "array order also matches",
         "sha256": "acb1fb979317d2af379b5f3ff9775abeaed755d58f53a3df21f469be6f2fbb4a"
       },
       "Mathlib/Topology/Algebra/Module/FiniteDimension.lean": {
-        "comparison": "配列の順序も一致",
+        "comparison": "array order also matches",
         "sha256": "9bb1dee11967e009ffb65faf6c6a003f9aaa434f6bc9f8158eaac93a6ae61e3c"
       },
       "Mathlib/Tactic.lean": {
-        "comparison": "診断配列の順序を正規化",
+        "comparison": "diagnostic array order normalized",
         "sha256": "e8024c9eecc0b8db71233c8621081e7b478f64d0587788da8d7ec5a15e09999f",
         "observed_sha256": [
           "3277ded6473d38573224c40aeb6b17fce4acd391730b72ba2d4a9c019339d280",

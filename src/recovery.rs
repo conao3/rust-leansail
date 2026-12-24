@@ -64,6 +64,30 @@ leanfran::lean! {
         (h : fatalDecision matchesVersion hasPending = .restartNow) :
         matchesVersion = true ∧ hasPending = true := by
       cases matchesVersion <;> cases hasPending <;> simp_all [fatalDecision]
+
+    inductive DocumentEvent where
+      | opened | changed | closed | other
+      deriving DecidableEq, Repr
+
+    inductive DocumentAction where
+      | keep | record | forget
+      deriving DecidableEq, Repr
+
+    def documentAction (event : DocumentEvent) (validVersion hasChanges : Bool) : DocumentAction :=
+      match event with
+      | .opened => if validVersion then .record else .keep
+      | .changed => if validVersion && hasChanges then .record else .keep
+      | .closed => .forget
+      | .other => .keep
+
+    theorem recorded_iff_valid_update (event : DocumentEvent) (validVersion hasChanges : Bool) :
+        documentAction event validVersion hasChanges = .record ↔
+        validVersion = true ∧ (event = .opened ∨ event = .changed ∧ hasChanges = true) := by
+      cases event <;> cases validVersion <;> cases hasChanges <;> simp [documentAction]
+
+    theorem forgotten_iff_closed (event : DocumentEvent) (validVersion hasChanges : Bool) :
+        documentAction event validVersion hasChanges = .forget ↔ event = .closed := by
+      cases event <;> cases validVersion <;> cases hasChanges <;> simp [documentAction]
     "#
 }
 
@@ -157,13 +181,13 @@ impl Recovery {
                     .get(uri)
                     .is_some_and(|(_, current)| current == revision)
             });
-            let code = match model::response_decision(pending.cancelled, same_version) {
+            let (code, reason) = match model::response_decision(pending.cancelled, same_version) {
                 model::ResponseDecision::Forward => return ServerAction::None,
-                model::ResponseDecision::Cancelled => -32800,
-                model::ResponseDecision::Modified => -32801,
+                model::ResponseDecision::Cancelled => (-32800, "Request was cancelled"),
+                model::ResponseDecision::Modified => (-32801, "Document changed"),
             };
             return ServerAction::Rewrite(json!({"jsonrpc":"2.0", "id":pending.id,
-                "error":{"code":code,"message":"Request was cancelled or the document changed"}}));
+                "error":{"code":code,"message":reason}}));
         }
         if message["method"] != "$/lean/fileProgress" {
             return ServerAction::None;
@@ -274,38 +298,39 @@ impl Recovery {
             }
         }
         let uri = document_uri(message)?;
-        match method {
-            "textDocument/didOpen" | "textDocument/didChange" => {
-                let version = &params["textDocument"]["version"];
-                let valid_version = version.is_i64() || version.is_u64();
-                let has_changes = method == "textDocument/didOpen"
-                    || params["contentChanges"]
-                        .as_array()
-                        .is_some_and(|changes| !changes.is_empty());
-                if valid_version && has_changes {
-                    self.revision += 1;
-                    self.versions
-                        .insert(uri.to_owned(), (version.clone(), self.revision));
-                    self.crashed.remove(uri);
-                }
-                None
+        let event = match method {
+            "textDocument/didOpen" => model::DocumentEvent::Opened,
+            "textDocument/didChange" => model::DocumentEvent::Changed,
+            "textDocument/didClose" => model::DocumentEvent::Closed,
+            _ => model::DocumentEvent::Other,
+        };
+        let version = &params["textDocument"]["version"];
+        let has_changes = params["contentChanges"]
+            .as_array()
+            .is_some_and(|changes| !changes.is_empty());
+        match model::document_action(event, version.is_i64() || version.is_u64(), has_changes) {
+            model::DocumentAction::Record => {
+                self.revision += 1;
+                self.versions
+                    .insert(uri.to_owned(), (version.clone(), self.revision));
+                self.crashed.remove(uri);
             }
-            "textDocument/didClose" => {
+            model::DocumentAction::Forget => {
                 self.versions.remove(uri);
                 self.crashed.remove(uri);
-                None
             }
-            _ if model::restart_worker(
-                self.crashed.contains(uri),
-                self.versions.contains_key(uri),
-                message.get("id").is_some(),
-            ) =>
-            {
-                self.crashed.remove(uri);
-                Some(synthetic_restart(uri, &self.versions[uri].0))
+            model::DocumentAction::Keep => {
+                if model::restart_worker(
+                    self.crashed.contains(uri),
+                    self.versions.contains_key(uri),
+                    message.get("id").is_some(),
+                ) {
+                    self.crashed.remove(uri);
+                    return Some(synthetic_restart(uri, &self.versions[uri].0));
+                }
             }
-            _ => None,
         }
+        None
     }
 }
 
@@ -341,10 +366,7 @@ mod tests {
             panic!("expected cancelled rewrite")
         };
         assert_eq!(cancelled["error"]["code"], -32800);
-        assert_eq!(
-            cancelled["error"]["message"],
-            "Request was cancelled or the document changed"
-        );
+        assert_eq!(cancelled["error"]["message"], "Request was cancelled");
         assert_eq!(recovery.fail_pending().count(), 0);
     }
 
@@ -365,6 +387,7 @@ mod tests {
             panic!("expected modified rewrite")
         };
         assert_eq!(modified["error"]["code"], -32801);
+        assert_eq!(modified["error"]["message"], "Document changed");
         assert_eq!(
             recovery.server(&json!({"id":"file:///b.lean","result":"current"})),
             ServerAction::None

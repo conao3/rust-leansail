@@ -1,92 +1,92 @@
-# Mathlib の計測
+# Mathlib measurements
 
-`make bench-mathlib` は Mathlib の実ファイルを開き、LSP の要求、編集後の解析、プロセス別 RSS を計測する。通常の `make check` と CI は小さい文書による機能の比較を実行する。Mathlib の依存と計測結果は `target/` に生成する。
+`make bench-mathlib` opens real Mathlib files and measures LSP requests, analysis after edits and RSS per process. The ordinary `make check` and CI compare features on small documents. The Mathlib dependency and the results are created in `target/`.
 
-## 本家との比較
+## Comparison with upstream
 
-IntegralEqImproper.lean の中央値の本家比は、ハイライト初回 5.72 倍、反復 727.37 倍、semantic tokens 反復 18.85 倍、補完反復 4.58 倍、workspace/symbol 反復 9.73 倍である。hover は 0.94 倍、plainGoal は 0.92 倍で、要求ごとの時間を表に示す。
+For `IntegralEqImproper.lean`, the median ratios to upstream are 5.72 for the first highlight, 727.37 for repeated highlight, 18.85 for repeated semantic tokens, 4.58 for repeated completion and 9.73 for repeated workspace/symbol. Hover is 0.94 and plainGoal 0.92. The tables show the time of each request.
 
-公式 `lean --server` と、master の `2fc5678` の release host・native backend を、同じ回の計測で比較する。サーバー実装は `f618e81` と同じである。両構成に公式 Lean 4.35.0（git hash `eb6cafb7290e8bd5f2937522d8d804f58f02bafc`）と、同じ Mathlib v4.35.0（`56a005855ea17e0b0958f73ec801ae140b0a1679`）の Lake workspace を使う。backend は `native/` のソースをその公式 toolchain でビルドする。
+The official `lean --server` is compared with the release host and native backend of `2fc5678` on master in paired runs. The server implementation is the same as in `f618e81`. Both configurations use the official Lean 4.35.0 (git hash `eb6cafb7290e8bd5f2937522d8d804f58f02bafc`) and the Lake workspace of the same Mathlib v4.35.0 (`56a005855ea17e0b0958f73ec801ae140b0a1679`). The backend is built from the sources in `native/` with that official toolchain.
 
-計測ホストは helios（Intel Core i5-8400、6 cores）。各反復の実行順は本家→Leansail、Leansail→本家を交互にする。OS のファイルキャッシュを維持し、開始前 2 秒間とセッション全体の外部 CPU が 0.75 cores 以下の回を採用する。見送り・完走後の負荷除外・中断をそれぞれ記録する。
+The measurement host is helios (Intel Core i5-8400, 6 cores). Repetitions alternate between upstream first and Leansail first. The OS file cache is kept, and a run is accepted when the external CPU load is at most 0.75 cores both in the 2 seconds before the start and over the whole session. Runs skipped before the start, runs rejected for load after completion and interrupted runs are recorded separately.
 
-3 文書を順番に開き、全ての `waitForDiagnostics` と、プロジェクト・文書ごとの `$/lean/waitForILeans` が完了してから要求を測る。要求時は 3 文書とも開いた状態である。ハイライトを各文書への最初の要求にし、解析完了後の初回を独立に集計する。その他の反復も、最初の要求に続く 10 回を対象にする。workspace/symbol の検索語は `aecover_ball`。各セッションで同じ検索を文書ごとに実行する。
+The 3 documents are opened in order, and requests are measured after every `waitForDiagnostics` and the `$/lean/waitForILeans` of the project and of each document finish. All 3 documents stay open during the requests. Highlight is the first request to each document, so its first run after analysis is summarized separately. For the other repeated requests, the samples are also the 10 runs after the first request. The workspace/symbol query is `aecover_ball`, and each session runs the same search once per document.
 
-起動から最初の非空診断までは最初の文書（IntegralEqImproper.lean）で測る。索引準備時間は文書を開かない独立セッションで、起動から `$/lean/waitForILeans {}` の応答までを測る。Lean 4.35.0 の Watchdog はこの要求の待機中に要求処理を止めるため、診断時間と別のセッションで評価する。
+The time from startup to the first non-empty diagnostics uses the first document (`IntegralEqImproper.lean`). Index readiness is measured from startup to the response to `$/lean/waitForILeans {}` in separate sessions that open no document. The Lean 4.35.0 Watchdog stops processing requests while it waits for this one, so it is evaluated apart from the diagnostics time.
 
-Leansail は専用の永続索引を作成し、比較の全完走回で cache hit を確認する。初回の作成 1 回は、起動から検索に使えるまで 32427.254 ms、保存完了まで 60619.046 ms、外部 CPU は 0.302 cores（採用判定: true）。初回作成の採用 / 負荷除外 / 開始前の見送り / 中断は 1 / 0 / 28 / 0 回。初回作成はこの 1 標本を示す。
+Leansail creates its own persistent index, and every completed run of the comparison is checked for a cache hit. The single initial creation took 32427.254 ms from startup until the index was searchable and 60619.046 ms until it was saved, with an external CPU load of 0.302 cores (accepted: true). The initial creation has 1 accepted run, 0 rejected for load, 28 skipped before the start and 0 interrupted. It is reported as this one sample.
 
-値は中央値 / p95。時間の単位は ms、PSS は MiB。倍率は本家 / Leansail を中央値と p95 それぞれで計算し、1 より大きい値が Leansail の短縮・削減を表す。初回とセッションの指標は各 5 標本、反復は各文書・各要求 50 標本。p95 は生の標本から nearest rank で計算し、5 標本の p95 は最大値になる。セッション内の反復を含む分布であり、独立なセッション数は各 5 である。
+Values are median / p95. Times are in ms and PSS in MiB. Ratios are upstream / Leansail, computed separately for the median and p95, and values above 1 mean that Leansail is faster or smaller. First requests and session metrics have 5 samples each, and repeated requests have 50 samples per document and request. The p95 is the nearest rank in the raw samples, so the p95 of 5 samples is the maximum. The distributions include repetitions within a session; each configuration has 5 independent sessions.
 
-PSS は同じ時点の全子プロセス（本家は Watchdog と 3 workers、Leansail はそれらと Rust host）を合算する。解析・索引準備直後と、全要求を終えた時点を分ける。100 ms 間隔の時系列とプロセス別の値も JSON に保存する。
+PSS is the sum over all child processes at the same moment (Watchdog and 3 workers for upstream; the same plus the Rust host for Leansail). The moment right after analysis and index preparation is separate from the moment after all requests. The JSON also holds the time series at 100 ms intervals and the values per process.
 
-全完走回の 3 文書・8 要求について、初回と全反復の 3,432 本文が本家と一致する。オブジェクトのキーを整列し、配列の順序を保った JSON の SHA-256 を比較する。`twice` の completionItem/resolve も一致する。診断通知は Tactic.lean の警告 2 件と情報 1 件の順序を正規化すると内容が一致する。追加の受信ログから 2 通りの配列と hash を照合し、本文の代表値も JSON に保存する。各構成・反復の本文の代表値は `target/*.responses.json`、比較した hash・標本・採用判定・実行ファイルとソースの指紋は [mathlib-upstream-comparison.json](mathlib-upstream-comparison.json) が持つ。
+For all completed runs over the 3 documents and 8 requests, the 3,432 bodies of first and repeated responses match upstream. The comparison uses the SHA-256 of the JSON with object keys sorted and array order kept. The completionItem/resolve of `twice` matches as well. Diagnostics notifications match once the order of 2 warnings and 1 information message in Tactic.lean is normalized. Additional receive logs confirm both array orders and their hashes, and the JSON keeps representative bodies. `target/*.responses.json` holds representative bodies per configuration and repetition, and [mathlib-upstream-comparison.json](mathlib-upstream-comparison.json) holds the compared hashes, samples, acceptance decisions and fingerprints of the executables and sources.
 
-![3 文書の要求時間の本家比](mathlib-upstream-comparison.svg)
+![Ratio of request times to upstream for 3 documents](mathlib-upstream-comparison.svg)
 
-各文書の倍率を同じ対数軸で表示し、中央値と p95 を分ける。基準線は 1 倍である。
+The chart shows the ratios of each document on the same logarithmic axis, with separate marks for the median and p95. The reference line is at 1.
 
 ### IntegralEqImproper.lean
 
-| 項目 | 本家 中央値 / p95 | Leansail 中央値 / p95 | 倍率 中央値 / p95 |
+| Item | Upstream median / p95 | Leansail median / p95 | Ratio median / p95 |
 | --- | ---: | ---: | ---: |
-| ハイライト初回 | 673.635 / 794.671 | 117.852 / 121.331 | 5.72 / 6.55 |
-| ハイライト反復 | 672.346 / 694.872 | 0.924 / 1.094 | 727.37 / 634.90 |
-| semantic tokens 反復 | 74.716 / 81.904 | 3.963 / 9.207 | 18.85 / 8.90 |
-| 補完反復 | 322.236 / 360.081 | 70.428 / 97.846 | 4.58 / 3.68 |
-| workspace/symbol 反復 | 850.690 / 871.502 | 87.456 / 89.395 | 9.73 / 9.75 |
-| 参照反復 | 20.872 / 23.427 | 13.106 / 14.219 | 1.59 / 1.65 |
-| 定義反復 | 21.493 / 22.622 | 13.333 / 14.388 | 1.61 / 1.57 |
-| hover 反復 | 1.364 / 1.713 | 1.445 / 1.564 | 0.94 / 1.10 |
-| plainGoal 反復 | 1.446 / 1.751 | 1.573 / 2.135 | 0.92 / 0.82 |
+| Highlight, first | 673.635 / 794.671 | 117.852 / 121.331 | 5.72 / 6.55 |
+| Highlight, repeated | 672.346 / 694.872 | 0.924 / 1.094 | 727.37 / 634.90 |
+| Semantic tokens, repeated | 74.716 / 81.904 | 3.963 / 9.207 | 18.85 / 8.90 |
+| Completion, repeated | 322.236 / 360.081 | 70.428 / 97.846 | 4.58 / 3.68 |
+| workspace/symbol, repeated | 850.690 / 871.502 | 87.456 / 89.395 | 9.73 / 9.75 |
+| References, repeated | 20.872 / 23.427 | 13.106 / 14.219 | 1.59 / 1.65 |
+| Definition, repeated | 21.493 / 22.622 | 13.333 / 14.388 | 1.61 / 1.57 |
+| hover, repeated | 1.364 / 1.713 | 1.445 / 1.564 | 0.94 / 1.10 |
+| plainGoal, repeated | 1.446 / 1.751 | 1.573 / 2.135 | 0.92 / 0.82 |
 
 ### FiniteDimension.lean
 
-| 項目 | 本家 中央値 / p95 | Leansail 中央値 / p95 | 倍率 中央値 / p95 |
+| Item | Upstream median / p95 | Leansail median / p95 | Ratio median / p95 |
 | --- | ---: | ---: | ---: |
-| ハイライト初回 | 294.766 / 312.369 | 65.228 / 65.880 | 4.52 / 4.74 |
-| ハイライト反復 | 288.780 / 296.347 | 0.694 / 0.842 | 416.04 / 351.85 |
-| semantic tokens 反復 | 38.285 / 45.192 | 1.736 / 2.003 | 22.05 / 22.56 |
-| 補完反復 | 283.781 / 402.643 | 59.541 / 82.585 | 4.77 / 4.88 |
-| workspace/symbol 反復 | 844.978 / 876.922 | 88.049 / 91.592 | 9.60 / 9.57 |
-| 参照反復 | 19.186 / 21.116 | 12.610 / 13.252 | 1.52 / 1.59 |
-| 定義反復 | 20.259 / 21.380 | 13.614 / 14.324 | 1.49 / 1.49 |
-| hover 反復 | 1.491 / 6.844 | 1.495 / 1.660 | 1.00 / 4.12 |
-| plainGoal 反復 | 3.490 / 4.004 | 4.009 / 4.165 | 0.87 / 0.96 |
+| Highlight, first | 294.766 / 312.369 | 65.228 / 65.880 | 4.52 / 4.74 |
+| Highlight, repeated | 288.780 / 296.347 | 0.694 / 0.842 | 416.04 / 351.85 |
+| Semantic tokens, repeated | 38.285 / 45.192 | 1.736 / 2.003 | 22.05 / 22.56 |
+| Completion, repeated | 283.781 / 402.643 | 59.541 / 82.585 | 4.77 / 4.88 |
+| workspace/symbol, repeated | 844.978 / 876.922 | 88.049 / 91.592 | 9.60 / 9.57 |
+| References, repeated | 19.186 / 21.116 | 12.610 / 13.252 | 1.52 / 1.59 |
+| Definition, repeated | 20.259 / 21.380 | 13.614 / 14.324 | 1.49 / 1.49 |
+| hover, repeated | 1.491 / 6.844 | 1.495 / 1.660 | 1.00 / 4.12 |
+| plainGoal, repeated | 3.490 / 4.004 | 4.009 / 4.165 | 0.87 / 0.96 |
 
 ### Tactic.lean
 
-| 項目 | 本家 中央値 / p95 | Leansail 中央値 / p95 | 倍率 中央値 / p95 |
+| Item | Upstream median / p95 | Leansail median / p95 | Ratio median / p95 |
 | --- | ---: | ---: | ---: |
-| ハイライト初回 | 2.936 / 9.129 | 1.454 / 1.520 | 2.02 / 6.00 |
-| ハイライト反復 | 1.993 / 3.285 | 0.396 / 0.636 | 5.03 / 5.16 |
-| semantic tokens 反復 | 3.101 / 4.046 | 0.963 / 1.613 | 3.22 / 2.51 |
-| 補完反復 | 262.081 / 355.528 | 68.030 / 91.967 | 3.85 / 3.87 |
-| workspace/symbol 反復 | 846.395 / 871.173 | 88.022 / 91.333 | 9.62 / 9.54 |
-| 参照反復 | 19.093 / 21.914 | 12.484 / 13.176 | 1.53 / 1.66 |
-| 定義反復 | 19.667 / 25.430 | 13.502 / 14.825 | 1.46 / 1.72 |
-| hover 反復 | 1.205 / 2.719 | 1.216 / 1.407 | 0.99 / 1.93 |
-| plainGoal 反復 | 1.086 / 1.219 | 1.248 / 1.477 | 0.87 / 0.83 |
+| Highlight, first | 2.936 / 9.129 | 1.454 / 1.520 | 2.02 / 6.00 |
+| Highlight, repeated | 1.993 / 3.285 | 0.396 / 0.636 | 5.03 / 5.16 |
+| Semantic tokens, repeated | 3.101 / 4.046 | 0.963 / 1.613 | 3.22 / 2.51 |
+| Completion, repeated | 262.081 / 355.528 | 68.030 / 91.967 | 3.85 / 3.87 |
+| workspace/symbol, repeated | 846.395 / 871.173 | 88.022 / 91.333 | 9.62 / 9.54 |
+| References, repeated | 19.093 / 21.914 | 12.484 / 13.176 | 1.53 / 1.66 |
+| Definition, repeated | 19.667 / 25.430 | 13.502 / 14.825 | 1.46 / 1.72 |
+| hover, repeated | 1.205 / 2.719 | 1.216 / 1.407 | 0.99 / 1.93 |
+| plainGoal, repeated | 1.086 / 1.219 | 1.248 / 1.477 | 0.87 / 0.83 |
 
-### 起動と 3 文書の PSS
+### Startup and PSS of 3 documents
 
-| 項目 | 本家 中央値 / p95 | Leansail 中央値 / p95 | 倍率 中央値 / p95 |
+| Item | Upstream median / p95 | Leansail median / p95 | Ratio median / p95 |
 | --- | ---: | ---: | ---: |
-| 起動から最初の非空診断 | 6884.395 / 10684.064 | 7015.356 / 7273.548 | 0.98 / 1.47 |
-| 起動からプロジェクト索引準備 | 21418.880 / 21545.757 | 5519.296 / 5563.834 | 3.88 / 3.87 |
-| 3 文書解析直後の全 PSS | 3596.155 / 3604.026 | 2526.203 / 2528.910 | 1.42 / 1.43 |
-| 3 文書要求実行後の全 PSS | 3767.910 / 3781.936 | 3126.693 / 3139.848 | 1.21 / 1.20 |
+| Startup to first non-empty diagnostics | 6884.395 / 10684.064 | 7015.356 / 7273.548 | 0.98 / 1.47 |
+| Startup to project index ready | 21418.880 / 21545.757 | 5519.296 / 5563.834 | 3.88 / 3.87 |
+| Total PSS right after analyzing 3 documents | 3596.155 / 3604.026 | 2526.203 / 2528.910 | 1.42 / 1.43 |
+| Total PSS after requests on 3 documents | 3767.910 / 3781.936 | 3126.693 / 3139.848 | 1.21 / 1.20 |
 
-| 計測 | 構成 | 採用 | 負荷除外 | 開始前の見送り | 中断 |
+| Measurement | Configuration | Accepted | Rejected for load | Skipped before start | Interrupted |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 3 文書 | 本家 | 5 | 3 | 3 | 0 |
-| 索引のみ | 本家 | 5 | 1 | 0 | 0 |
-| 3 文書 | Leansail | 5 | 0 | 0 | 0 |
-| 索引のみ | Leansail | 5 | 0 | 0 | 0 |
+| 3 documents | Upstream | 5 | 3 | 3 | 0 |
+| index only | Upstream | 5 | 1 | 0 | 0 |
+| 3 documents | Leansail | 5 | 0 | 0 | 0 |
+| index only | Leansail | 5 | 0 | 0 | 0 |
 
-### 本家比較の再現手順
+### Reproducing the comparison with upstream
 
-Linux の開発環境を使い、グラフの描画には Harano Aji Gothic を用意する。公式 toolchain と Mathlib の準備は「再現手順」に従う。初回作成には新しい `index_cache_dir` を指定する。
+Use the Linux development environment. Prepare the official toolchain and Mathlib as described in "Reproduction steps". Use a new `index_cache_dir` for the initial creation.
 
 ```bash
 toolchain_prefix="$(nix shell nixpkgs#elan --command elan run leanprover/lean4:v4.35.0 lean --print-prefix)"
@@ -123,11 +123,11 @@ nix develop --command python3 tests/mathlib_upstream_report.py \
   --chart docs/mathlib-upstream-comparison.svg
 ```
 
-集計は、各構成 5 セッション以上の採用、文書と索引の計測の host/backend・ホスト・toolchain の一致、全応答の一致、全 Leansail セッションの cache hit を検査する。`--resume` は採用済みの回を再利用し、負荷による見送りと除外は保存したまま不足分を実行する。
+The report checks that each configuration has at least 5 accepted sessions, that the document and index measurements share the same host and backend binaries, machine and toolchain, that all responses match, and that every Leansail session hit the cache. `--resume` reuses accepted runs and fills in the missing ones, keeping the records of runs skipped or rejected for load.
 
-## 再現手順
+## Reproduction steps
 
-Linux と公式 Lean 4.35.0 の toolchain を使う。Mathlib は v4.35.0 の commit `56a005855ea17e0b0958f73ec801ae140b0a1679` に固定する。比較する `lean --server` と native backend は同じ toolchain の compiler、runtime、標準ライブラリを使い、host は release ビルドを使う。
+Use Linux and the official Lean 4.35.0 toolchain. Mathlib is pinned to commit `56a005855ea17e0b0958f73ec801ae140b0a1679` of v4.35.0. The compared `lean --server` and native backend use the compiler, runtime and standard library of the same toolchain, and the host is a release build.
 
 ```bash
 nix shell nixpkgs#elan --command elan toolchain install leanprover/lean4:v4.35.0
@@ -136,39 +136,39 @@ nix develop --command make bench-mathlib \
   BENCH_ARGS="--prepare --toolchain $toolchain_prefix --samples 10 --repetitions 5 --edits 2 --wait-idle --output target/mathlib-results.json"
 ```
 
-`--prepare` は小さい Lake プロジェクトを作り、固定した Mathlib を依存に加える。[Mathlib の cache コマンド](https://github.com/leanprover-community/mathlib4/blob/v4.35.0/Cache/README.md) の `lake exe cache get` で Mathlib 全体とその依存を取得し、import の検査と対象ごとの `lake setup-file` を済ませる。`--prepare-only` はここまでを実行する。以降は `--prepare` を省略して同じ workspace を再利用する。計測環境は約 7.3 GiB、プロジェクトと依存の `.ilean` は 9,049 本である。
+`--prepare` creates a small Lake project and adds the pinned Mathlib as a dependency. It fetches all of Mathlib and its dependencies with `lake exe cache get` from [Mathlib's cache command](https://github.com/leanprover-community/mathlib4/blob/v4.35.0/Cache/README.md), checks the import and finishes `lake setup-file` for each target. `--prepare-only` stops there. Later runs omit `--prepare` and reuse the same workspace. The measurement environment takes about 7.3 GiB, and the project and its dependencies have 9,049 `.ilean` files.
 
-Nix の Lean 4.35.0 は git hash が空で、同梱する leantar は 0.1.19 である。公式 toolchain は git hash `eb6cafb7290e8bd5f2937522d8d804f58f02bafc` と leantar 0.1.20 を持ち、公式 Mathlib キャッシュを利用できる。スクリプトは compiler の git hash を検査する。`--toolchain` はキャッシュの取得、Lake の準備、backend のビルド、両サーバーの実行に適用する。通常の Nix 配布物は `nix build` で検証する。
+Lean 4.35.0 from Nix has an empty git hash and bundles leantar 0.1.19. The official toolchain has the git hash `eb6cafb7290e8bd5f2937522d8d804f58f02bafc` and leantar 0.1.20, so it can use the official Mathlib cache. The scripts check the git hash of the compiler. `--toolchain` applies to fetching the cache, preparing Lake, building the backend and running both servers. The ordinary Nix package is verified with `nix build`.
 
-native backend のソースは `native/` から `target/mathlib-backend/` にコピーしてビルドする。`--backend` で比較したい保存済みの backend を指定できる。改修前を保存する場合は、実行ファイルの相対位置 `../src/lean` に同じ toolchain のソースへの symlink も作る。
+The native backend sources are copied from `native/` to `target/mathlib-backend/` and built there. `--backend` selects a saved backend to compare. When saving an earlier backend, also create a symlink to the sources of the same toolchain at `../src/lean` relative to the executable.
 
-## シナリオ
+## Scenarios
 
-| 対象                                                                                                                                                                             |                             規模 | 選択の理由                                                         |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------: | ------------------------------------------------------------------ |
-| [IntegralEqImproper.lean](https://github.com/leanprover-community/mathlib4/blob/56a005855ea17e0b0958f73ec801ae140b0a1679/Mathlib/MeasureTheory/Integral/IntegralEqImproper.lean) |   77,968 bytes、直接 import 4 本 | この版の Mathlib で最大のソース。積分の証明を再 elaboration する。 |
-| [FiniteDimension.lean](https://github.com/leanprover-community/mathlib4/blob/56a005855ea17e0b0958f73ec801ae140b0a1679/Mathlib/Topology/Algebra/Module/FiniteDimension.lean)      |  40,074 bytes、直接 import 14 本 | import が多く、実際の証明を持つ。                                  |
-| [Tactic.lean](https://github.com/leanprover-community/mathlib4/blob/56a005855ea17e0b0958f73ec801ae140b0a1679/Mathlib/Tactic.lean)                                                | 18,296 bytes、直接 import 397 本 | 多数の tactic を import する。                                     |
+| Target | Size | Reason for the choice |
+| --- | ---: | --- |
+| [IntegralEqImproper.lean](https://github.com/leanprover-community/mathlib4/blob/56a005855ea17e0b0958f73ec801ae140b0a1679/Mathlib/MeasureTheory/Integral/IntegralEqImproper.lean) | 77,968 bytes, 4 direct imports | The largest source in this version of Mathlib. Its integral proofs are elaborated again. |
+| [FiniteDimension.lean](https://github.com/leanprover-community/mathlib4/blob/56a005855ea17e0b0958f73ec801ae140b0a1679/Mathlib/Topology/Algebra/Module/FiniteDimension.lean) | 40,074 bytes, 14 direct imports | Has many imports and real proofs. |
+| [Tactic.lean](https://github.com/leanprover-community/mathlib4/blob/56a005855ea17e0b0958f73ec801ae140b0a1679/Mathlib/Tactic.lean) | 18,296 bytes, 397 direct imports | Imports many tactics. |
 
-3 文書を順番に開き、最後まで開いた状態にする。ディスク上の Mathlib ソースをそのまま読み、末尾に小さい `twice` の定義、証明、`#check` を追加した未保存の文書を送る。hover、定義、参照、ハイライト、補完はこの共通の識別子、plainGoal はその証明の位置で測る。semantic tokens は Mathlib のソース全体が対象である。参照検索の件数は開いた文書と非同期に読み込む `.ilean` に依存する。
+The 3 documents are opened in order and stay open to the end. The test reads the Mathlib sources on disk unchanged and sends unsaved documents with a small definition `twice`, a proof and a `#check` appended. Hover, definition, references, highlight and completion are measured on this shared identifier, and plainGoal at its proof. Semantic tokens cover the whole Mathlib source. The number of references found depends on the open documents and on the `.ilean` files that load asynchronously.
 
-`didOpen` 後の空でない最初の `publishDiagnostics` と、`waitForDiagnostics` の応答までを別々に測る。起動からの時間は最初の文書の診断までとする。初期化応答の時間も保存する。要求ごとに初回と、続く `--samples` 回を記録する。
+The time from `didOpen` to the first non-empty `publishDiagnostics` and the time to the `waitForDiagnostics` response are measured separately. The time from startup covers the diagnostics of the first document. The time of the initialize response is saved as well. Each request records its first run and the following `--samples` runs.
 
-編集は UTF-16 の範囲を持つ増分通知で、1 文字の空白の挿入と削除を交互に送る。`tail` は末尾に追加した証明、`early` は実ソース内で最初に見つかる `by` の直後を編集する。`Tactic.lean` の `early` は実ソース直後である。各編集は `waitForDiagnostics` の完了まで測り、位置と標本を JSON に保存する。
+Edits are incremental notifications with UTF-16 ranges that alternately insert and delete one space. `tail` edits the proof appended at the end, and `early` edits right after the first `by` in the real source. For `Tactic.lean`, `early` is right after the real source. Each edit is measured until `waitForDiagnostics` finishes, and positions and samples are saved in the JSON.
 
-## 集計と負荷
+## Aggregation and load
 
-反復ごとに新しいサーバーを起動し、実行順を交互にする。OS のファイルキャッシュは維持する。初回要求と反復要求、最初の文書と追加の文書を分けて比較する。中央値と p95 は元の標本から計算し、p95 は nearest rank を使う。
+Each repetition starts a new server and alternates the order. The OS file cache is kept. First and repeated requests, and the first and additional documents, are compared separately. The median and p95 come from the original samples, and the p95 uses the nearest rank.
 
-Linux の `/proc` を 100 ms 間隔で読み、host、Watchdog、FileWorker、Lake の準備プロセスを区別する。プロセスごとの RSS 最大値と、同時点で合算した RSS の最大値を保存する。RSS には共有ページもプロセスごとに含まれるため、合算は物理メモリの専有量とは異なる。
+Linux `/proc` is read every 100 ms to tell apart the host, Watchdog, FileWorker and Lake setup processes. The maximum RSS per process and the maximum of the RSS summed at one moment are saved. RSS counts shared pages in every process, so the sum differs from the physical memory in use.
 
-開始前の 2 秒間とセッション中に他プロセスの CPU 使用量を検査する。既定の上限は 0.75 cores。上限を超えた回は `accepted: false` として保存し、`--resume` で成功済みの回を再利用しながら再計測できる。プロファイルの回は通常の性能表と分ける。
+The CPU use of other processes is checked in the 2 seconds before the start and during the session. The default limit is 0.75 cores. A run above the limit is saved with `accepted: false`, and `--resume` measures it again while reusing successful runs. Profiled runs are kept apart from the ordinary performance tables.
 
-`--wait-idle` は負荷による見送りと除外の後に自動で再試行する。間隔は `--retry-delay` (既定 30 秒)、各条件・各反復の試行上限は `--max-attempts` (既定 200 回) で指定する。機能上の失敗はエラーとして停止する。開始前の見送りもサーバー別に JSON に保存する。再開時はホスト、シナリオ、実行ファイルの hash、標本数と負荷基準を照合し、集計時にも異なるホストの標本を拒否する。
+`--wait-idle` retries automatically after a run is skipped or rejected for load. `--retry-delay` sets the interval (30 seconds by default), and `--max-attempts` limits the attempts per condition and repetition (200 by default). A functional failure stops with an error. Runs skipped before the start are also saved per server in the JSON. When resuming, the script checks the machine, scenario, executable hashes, sample counts and load limit, and the report also rejects samples from different hosts.
 
-改善前の保存済み backend は `--before-backend` で指定する。`--server upstream --server before --server leansail` を併用すると、3 条件を反復ごとに交互に実行する。改善前のソースは `git show 1fa2f5a:native/Main.lean` と `git show 1fa2f5a:native/lakefile.toml` から取得し、同じ公式 toolchain で `lake build` する。実行ファイルの `../src/lean` をその toolchain のソースへ向ける。保存した実行ファイルと比較対象の hash は結果 JSON に含む。
+`--before-backend` selects the saved backend from before an improvement. With `--server upstream --server before --server leansail`, the 3 conditions alternate in each repetition. Get the earlier sources with `git show 1fa2f5a:native/Main.lean` and `git show 1fa2f5a:native/lakefile.toml`, and run `lake build` with the same official toolchain. Point `../src/lean` of the executable at the sources of that toolchain. The result JSON contains the hashes of the saved executable and the one it is compared with.
 
-3 条件を揃える再現コマンドは次のとおり。`toolchain_prefix` は「再現手順」の値を使う。
+The following command reproduces the 3 conditions. `toolchain_prefix` is the value from "Reproduction steps".
 
 ```bash
 nix develop --command bash -c '
@@ -185,104 +185,104 @@ nix develop --command make bench-mathlib \
   BENCH_ARGS="--prepare --toolchain $toolchain_prefix --before-backend target/mathlib-before-backend/.lake/build/bin/leansail-backend --server upstream --server before --server leansail --samples 10 --repetitions 5 --edits 2 --wait-idle --resume --output target/mathlib-remeasure.json"
 ```
 
-## 補完
+## Completion
 
-`textDocument/completion` は native Lean 内で、import した定数（ヘッダー宣言）の検索結果を worker ごとに 1 件再利用する。補完文字列、現在の名前空間、除外を含む `open`、モジュール名、末尾のドットを照合し、上流と同じ順序の宣言名と表示名を保持する。ローカル宣言、局所変数、別名、キーワード、名前空間は各要求の環境から計算し、URI、位置、補完情報の番号を付けて返す。`reuseHeaderMatches_eq` が検索結果の再利用と再計算の同値性を検査する。
+`textDocument/completion` reuses one search result per worker for imported constants (header declarations) inside native Lean. It compares the completion string, the current namespace, `open` declarations with their exclusions, the module name and whether the identifier ends in a dot, and keeps declaration names and display names in the upstream order. Local declarations, local variables, aliases, keywords and namespaces are computed from the environment of each request, and results carry the URI, position and completion info number. `reuseHeaderMatches_eq` checks that reusing a search result equals recomputation.
 
-改善前は `ddd558d`、改善後は [`9025a84`](https://github.com/conao3/rust-leansail/commit/9025a84715cd01400f838b4263506177f2399c97)。公式 Lean 4.35.0、Mathlib v4.35.0、helios の同じ release host を使う。両 backend の永続索引を準備してから、通常計測と 3 文書の並列解析を改善前後で各 5 セッション採用する。外部 CPU の上限は開始前の 2 秒間とセッション中の平均で 0.75 cores。他セッションのプロセスを維持し、除外と見送りを保存して不足分を `--resume` で再開する。[補完の集計と全標本](https://github.com/conao3/rust-leansail/blob/master/docs/mathlib-completion-results.json) が実行ファイルの SHA-256、採用判定、要求時間、応答の hash を持つ。
+"Before" is `ddd558d` and "after" is [`9025a84`](https://github.com/conao3/rust-leansail/commit/9025a84715cd01400f838b4263506177f2399c97). Both use the official Lean 4.35.0, Mathlib v4.35.0 and the same release host on helios. After preparing the persistent index of both backends, 5 sessions each are accepted before and after for the normal measurement and for parallel analysis of 3 documents. The external CPU limit is 0.75 cores, averaged over the 2 seconds before the start and over the session. Processes of other sessions keep running; rejected and skipped runs are saved, and `--resume` fills in the missing ones. The [completion summary and all samples](https://github.com/conao3/rust-leansail/blob/master/docs/mathlib-completion-results.json) hold the SHA-256 of the executables, the acceptance decisions, the request times and the response hashes.
 
-### 通常計測
+### Normal measurement
 
-値は中央値 / p95（ms）。解析完了後の初回は各文書 5 標本、反復は各文書 15 標本である。各セッションで初回と後続 3 回を分ける。
+Values are median / p95 (ms). The first run after analysis has 5 samples per document, and repeated runs have 15. Each session separates the first run from the 3 that follow.
 
-| 文書                    |        改善前・初回 |       改善後・初回 |      改善前・反復 |     改善後・反復 |
-| ----------------------- | ------------------: | -----------------: | ----------------: | ---------------: |
-| IntegralEqImproper.lean |  981.382 / 1057.237 |  913.456 / 969.452 | 322.921 / 355.756 |  70.225 / 75.580 |
-| FiniteDimension.lean    |  969.839 / 1000.259 |  841.340 / 862.009 | 286.276 / 351.625 | 60.254 / 247.513 |
-| Tactic.lean             | 1058.549 / 1101.019 | 997.892 / 1030.294 | 265.261 / 291.478 |  72.636 / 84.768 |
+| Document | Before, first | After, first | Before, repeated | After, repeated |
+| --- | ---: | ---: | ---: | ---: |
+| IntegralEqImproper.lean | 981.382 / 1057.237 | 913.456 / 969.452 | 322.921 / 355.756 | 70.225 / 75.580 |
+| FiniteDimension.lean | 969.839 / 1000.259 | 841.340 / 862.009 | 286.276 / 351.625 | 60.254 / 247.513 |
+| Tactic.lean | 1058.549 / 1101.019 | 997.892 / 1030.294 | 265.261 / 291.478 | 72.636 / 84.768 |
 
-### 並列解析
+### Parallel analysis
 
-同じ 3 文書を保持し、積分ファイルの末尾を編集した直後に hover、補完、診断完了を要求する。背景の 2 文書が解析済みの条件と再解析中の条件を交互に各 3 回測る。各条件 5 セッション、15 標本で、値は編集通知から補完受信までの中央値 / p95（ms）。
+The same 3 documents stay open. Right after an edit at the end of the integral file, hover, completion and the end of diagnostics are requested. Two conditions alternate 3 times each: the 2 background documents are already analyzed, or they are being analyzed again. Each condition has 5 sessions and 15 samples, and values are the median / p95 (ms) from the edit notification to receiving the completion.
 
-| 条件           |            改善前 |           改善後 |
-| -------------- | ----------------: | ---------------: |
-| 背景は解析済み | 350.612 / 411.427 | 83.902 / 141.368 |
-| 背景を再解析中 | 404.009 / 549.504 | 92.070 / 108.758 |
+| Condition | Before | After |
+| --- | ---: | ---: |
+| background already analyzed | 350.612 / 411.427 | 83.902 / 141.368 |
+| background analyzed again | 404.009 / 549.504 | 92.070 / 108.758 |
 
-### 採用と除外
+### Accepted and rejected runs
 
-通常計測と並列解析の改善前後は各 5 回が揃う。素の Lean は応答の照合にも使い、速度の標本は各 5 回に不足するため「未計測」とする。段階計測は通常と並列を改善前後で各 1 セッション実行し、速度比較の標本と分ける。
+The normal and parallel measurements have all 5 runs before and after. Plain Lean also serves to check responses, and its speed samples fall short of 5 runs, so they are "not measured". The staged measurements run one normal and one parallel session each before and after, and are kept apart from the speed samples.
 
-| 計測        | 構成                    | 採用 | 負荷除外 | 開始前の見送り | 中断 | 状態     |
-| ----------- | ----------------------- | ---: | -------: | -------------: | ---: | -------- |
-| 通常        | 素の Lean（応答照合用） |    3 |        1 |             11 |    0 | 未計測   |
-| 通常        | 改善前                  |    5 |        0 |              7 |    0 | 計測済み |
-| 通常        | 改善後                  |    5 |        3 |             10 |    0 | 計測済み |
-| 並列        | 素の Lean（応答照合用） |    1 |        7 |             13 |    0 | 未計測   |
-| 並列        | 改善前                  |    5 |        0 |             13 |    0 | 計測済み |
-| 並列        | 改善後                  |    5 |        2 |             17 |    0 | 計測済み |
-| 段階 / 通常 | 改善前                  |    1 |        1 |              3 |    0 | 計測済み |
-| 段階 / 通常 | 改善後                  |    1 |        0 |              0 |    0 | 計測済み |
-| 段階 / 並列 | 改善前                  |    1 |        0 |              0 |    0 | 計測済み |
-| 段階 / 並列 | 改善後                  |    1 |        0 |              1 |    0 | 計測済み |
+| Measurement | Configuration | Accepted | Rejected for load | Skipped before start | Interrupted | Status |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| normal | plain Lean (response check) | 3 | 1 | 11 | 0 | not measured |
+| normal | Before | 5 | 0 | 7 | 0 | measured |
+| normal | After | 5 | 3 | 10 | 0 | measured |
+| parallel | plain Lean (response check) | 1 | 7 | 13 | 0 | not measured |
+| parallel | Before | 5 | 0 | 13 | 0 | measured |
+| parallel | After | 5 | 2 | 17 | 0 | measured |
+| staged / normal | Before | 1 | 1 | 3 | 0 | measured |
+| staged / normal | After | 1 | 0 | 0 | 0 | measured |
+| staged / parallel | Before | 1 | 0 | 0 | 0 | measured |
+| staged / parallel | After | 1 | 0 | 1 | 0 | measured |
 
-### 段階の内訳
+### Breakdown by stage
 
-通常の段階計測は 3 文書の反復 9 標本、各セルは経過時間の中央値（ms）である。改善前の計測用 backend は、列挙、照合、候補の構築を中間配列で分離する。元のループとキャンセル判定を使う通常計測とは実行する処理が異なるため、速度の短縮率は通常計測の表から評価する。JSON は上流の `compressFast` で直接生成し、JSON 化と直列化を一つの段階で測る。
+The normal staged measurement has 9 repeated samples over the 3 documents, and each cell is the median elapsed time (ms). The measurement backend for "before" separates enumeration, matching and candidate construction with intermediate arrays. It runs different work from the normal measurement, which uses the original loop and cancellation checks, so judge the speedup from the normal tables. JSON is generated directly by the upstream `compressFast`, so building and serializing JSON are one stage.
 
-| 段階                                     |          改善前 ms |        改善後 ms |
-| ---------------------------------------- | -----------------: | ---------------: |
-| 構文木と InfoTree の取得待ち             |              0.373 |            0.345 |
-| 優先パーティションの選択                 |              0.041 |            0.041 |
-| 全定数の列挙                             |             18.036 | 検索結果を再利用 |
-| 名前空間・open・部分列の照合             |            195.344 | 検索結果を再利用 |
-| 検索結果キャッシュの参照                 |             対象外 |            0.021 |
-| 候補の属性取得と構築（改善後はヘッダー） |              6.707 |            7.976 |
-| ローカル宣言の照合と候補構築             | 全定数の段階に含む |            0.356 |
-| 別名                                     |              0.510 |            0.535 |
-| キーワード                               |              0.020 |            0.019 |
-| 名前空間の候補生成                       |             20.322 |           20.755 |
-| 候補配列の結合                           |              0.125 |            0.127 |
-| 重複の除去                               |              1.932 |            1.934 |
-| JSON の直接生成と直列化                  |             10.535 |           10.151 |
-| backend 合計                             |            248.006 |           42.375 |
-| 転送とクライアント処理                   |             28.010 |           26.795 |
-| 要求往復                                 |            276.152 |           69.864 |
+| Stage | Before ms | After ms |
+| --- | ---: | ---: |
+| Wait for the syntax tree and InfoTree | 0.373 | 0.345 |
+| Choose the preferred partition | 0.041 | 0.041 |
+| Enumerate all constants | 18.036 | search result reused |
+| Match namespaces, open and subsequences | 195.344 | search result reused |
+| Look up the search result cache | not applicable | 0.021 |
+| Get attributes and build candidates (headers only after) | 6.707 | 7.976 |
+| Match local declarations and build candidates | included in the stage for all constants | 0.356 |
+| Aliases | 0.510 | 0.535 |
+| Keywords | 0.020 | 0.019 |
+| Generate namespace candidates | 20.322 | 20.755 |
+| Join candidate arrays | 0.125 | 0.127 |
+| Remove duplicates | 1.932 | 1.934 |
+| Generate and serialize JSON directly | 10.535 | 10.151 |
+| Backend total | 248.006 | 42.375 |
+| Transfer and client processing | 28.010 | 26.795 |
+| Request round trip | 276.152 | 69.864 |
 
-構文木と InfoTree の取得待ちは、elaboration の完了待ちと task の実行待ちを含む。転送とクライアント処理は同じ標本の要求往復から backend 内の時間を引いた値で、Watchdog、Rust host、OS、クライアントの JSON 読取、計測境界の費用を含む。各段階の中央値は別々の標本の順位で決まるため、中央値同士を加算して合計時間とはしない。
+Waiting for the syntax tree and InfoTree includes waiting for elaboration and for the task to run. Transfer and client processing is the request round trip minus the time inside the backend for the same sample. It includes the Watchdog, the Rust host, the OS, JSON parsing in the client and the cost at the measurement boundaries. The median of each stage comes from a different sample, so the medians are not added up to a total.
 
-解析完了後の初回補完では、ヘッダーの種類とタグの表の準備が 637.568 / 659.405 ms、改善後の最初の名前照合が 172.136 ms を要する。補完文字列や `open` などのキーが変わると名前の照合を再計算する。サーバーは部分列の照合、補完情報の優先パーティションの選択、重複除去を行い、上流の列挙順で全候補を返す。
+In the first completion after analysis, preparing the table of header kinds and tags takes 637.568 / 659.405 ms, and the first name matching "after" takes 172.136 ms. Name matching is computed again when a key such as the completion string or `open` changes. The server performs subsequence matching, chooses the preferred partition of the completion info, removes duplicates and returns all candidates in the upstream enumeration order.
 
-型の pretty print とドキュメントは上流の `completionItem/resolve` が生成する。初回の補完が作る種類とタグの表は、型の表示とは別の処理である。`twice` の解決は 3 文書の各 1 標本で、値は中央値（ms）。
+The upstream `completionItem/resolve` pretty-prints types and generates documentation. The table of kinds and tags built by the first completion is separate from showing types. Resolving `twice` has 1 sample per document, and values are medians (ms).
 
-| resolve の段階               | 改善前 ms | 改善後 ms |
-| ---------------------------- | --------: | --------: |
-| 構文木と InfoTree の取得待ち |     0.367 |     0.355 |
-| 補完情報の選択               |     0.042 |     0.043 |
-| 型の pretty print            |     0.602 |     0.644 |
-| ドキュメントの生成           |     0.049 |     0.050 |
-| JSON の生成と直列化          |     0.023 |     0.023 |
-| 要求往復                     |     1.989 |     2.134 |
+| Resolve stage | Before ms | After ms |
+| --- | ---: | ---: |
+| Wait for the syntax tree and InfoTree | 0.367 | 0.355 |
+| Choose the completion info | 0.042 | 0.043 |
+| Pretty-print the type | 0.602 | 0.644 |
+| Generate documentation | 0.049 | 0.050 |
+| Generate and serialize JSON | 0.023 | 0.023 |
+| Request round trip | 1.989 | 2.134 |
 
-並列の段階計測は積分ファイルの各条件 3 標本。以下は要求を送ってからの経過時間の中央値（ms）であり、編集通知を始点とする速度比較の表と区別する。
+The parallel staged measurement has 3 samples per condition on the integral file. The values below are median elapsed times (ms) from sending the request, unlike the speed tables, which start at the edit notification.
 
-| 条件           | 改善前・取得待ち | 改善後・取得待ち | 改善前 backend | 改善後 backend | 改善前・往復 | 改善後・往復 |
-| -------------- | ---------------: | ---------------: | -------------: | -------------: | -----------: | -----------: |
-| 背景は解析済み |            4.203 |            3.543 |        350.289 |         51.392 |      387.618 |       89.262 |
-| 背景を再解析中 |            3.907 |            3.603 |        378.147 |         52.952 |      440.899 |       88.417 |
+| Condition | Before, waiting | After, waiting | Before, backend | After, backend | Before, round trip | After, round trip |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| background already analyzed | 4.203 | 3.543 | 350.289 | 51.392 | 387.618 | 89.262 |
+| background analyzed again | 3.907 | 3.603 | 378.147 | 52.952 | 440.899 | 88.417 |
 
-### 一致と改善余地
+### Parity and room for improvement
 
-`tests/completion.py` は 14 箇所、のべ 4,224 候補の全項目を、通常、編集後、再オープン後の各状態で解決する。名前空間、`hiding`、明示的な `open`、別名、private 宣言、局所変数、Unicode を含み、件数、順序、初回の内容、解決後の内容が上流と一致する。Mathlib は採用と負荷除外を含む全完走試行の補完と `twice` の解決を照合する。オブジェクトのキーを整列し、配列の順序を保った JSON の hash が一致する。段階計測用 backend も通常計測の応答と一致する。
+`tests/completion.py` resolves every item of 4,224 candidates in total at 14 positions in the normal, edited and reopened states. They cover namespaces, `hiding`, explicit `open`, aliases, private declarations, local variables and Unicode, and the counts, order, initial contents and resolved contents match upstream. On Mathlib, the completions and the resolution of `twice` are checked for every completed run, accepted or rejected for load. The hashes of the JSON match with object keys sorted and array order kept. The staged measurement backend also matches the responses of the normal measurement.
 
-解析済み文書の反復補完は、改善後も名前空間の候補生成に 20.755 ms、JSON に 10.151 ms、転送とクライアント処理に 26.795 ms を要する。InfoTree の取得待ちは 0.345 ms、背景の再解析中でも 3.603 ms である。初回の属性表と新しいキーの照合を含め、サーバー層の改善余地が残る。残りの大半が elaboration であるという結論は、この計測からは得られない。採用する改善は native Lean の検索結果の再利用で、Rust host は既存の frame 転送と leanfran の規則を担当する。
+Repeated completion on an analyzed document still takes 20.755 ms to generate namespace candidates, 10.151 ms for JSON and 26.795 ms for transfer and client processing after the improvement. Waiting for the InfoTree takes 0.345 ms, and 3.603 ms while the background is analyzed again. Including the first attribute table and matching of new keys, the server layer still has room for improvement. This measurement does not support the conclusion that elaboration makes up most of the remainder. The adopted improvement is reusing search results in native Lean, and the Rust host keeps forwarding frames and applying the leanfran rules.
 
-有限次元ファイルの反復 p95 標本の段階内訳は、通常計測に段階ログを重ねていないため未特定である。全標本を集計に含める。
+The stage breakdown of the p95 sample of repeated completion in the finite-dimension file is unknown, because the normal measurement does not record stage logs. The summary includes all samples.
 
-### 補完の再現手順
+### Reproducing the completion measurement
 
-公式 toolchain の root を `toolchain_prefix` に指定する。改善後のソースは上記の commit で固定できる。各 backend の索引の保存完了を確認してから、以下の通常計測を行う。準備の時間は比較の標本に含めない。
+Set `toolchain_prefix` to the root of the official toolchain. The commit above pins the sources for "after". Confirm that the index of each backend is saved before running the normal measurement below. The preparation time is not part of the compared samples.
 
 ```bash
 implementation=9025a84715cd01400f838b4263506177f2399c97
@@ -318,7 +318,7 @@ for scenario in normal parallel; do
 done
 ```
 
-段階計測は `tests/mathlib_completion_stages.py` に `--backend target/completion-profile-after/.lake/build/bin/leansail-backend --before-backend target/completion-profile-before/.lake/build/bin/leansail-backend --server before --server leansail --repetitions 1` を渡す。その他の条件は同じとし、`--parallel` を付けて並列の段階を測る。出力は `target/completion-profile.json` と `target/completion-parallel-profile.json` に分ける。集計は次のコマンドで行う。
+For the staged measurement, pass `--backend target/completion-profile-after/.lake/build/bin/leansail-backend --before-backend target/completion-profile-before/.lake/build/bin/leansail-backend --server before --server leansail --repetitions 1` to `tests/mathlib_completion_stages.py`. Keep the other conditions, and add `--parallel` to measure the parallel stages. Write the outputs to `target/completion-profile.json` and `target/completion-parallel-profile.json`. The following command summarizes them.
 
 ```bash
 nix develop --command python3 tests/mathlib_completion_report.py \
@@ -328,7 +328,7 @@ nix develop --command python3 tests/mathlib_completion_report.py \
   --output target/completion-summary.json
 ```
 
-## 並列解析と PSS
+## Parallel analysis and PSS
 
 ```bash
 nix develop --command make bench-mathlib-parallel \
@@ -337,76 +337,76 @@ nix develop --command python3 tests/mathlib_parallel_report.py \
   target/mathlib-parallel.json --output target/mathlib-parallel-summary.json
 ```
 
-同じ 3 文書を待機を挟まずに開き、全体の解析完了時間を記録する。積分の文書を編集中の文書にし、全 3 文書を開いたまま `quiet` と `busy` の 2 条件を交互に測る。`quiet` は背景文書の解析完了後、`busy` は有限次元空間と Tactic の `early` への編集を通知した直後に開始する。背景の編集は空白の挿入と削除を交互に行う。
+The same 3 documents are opened without waiting in between, and the time until all are analyzed is recorded. The integral document is the one being edited. With all 3 documents open, 2 conditions alternate: `quiet` starts after the background documents are analyzed, and `busy` starts right after notifying `early` edits to the finite-dimension and Tactic documents. The background edits alternately insert and delete a space.
 
-計測前に hover と補完を 1 回ずつ実行し、その初回の時間を別に保存する。各操作では積分の `tail` を編集し、hover、補完、最新版の `waitForDiagnostics` を同時に要求する。時間は編集通知から各応答の受信までで、前景文書の再解析の待ち時間も含む。最新版の診断通知の最終受信時刻を別に保存する。要求の応答本文、診断の版とエラーの有無を検査する。前景操作の完了時にも背景の解析完了応答を受信していなかった文書数を記録し、実際に並行していた標本を確認する。各セッションで各条件 10 回、各構成 5 セッションなら各条件 50 標本になる。
+Hover and completion run once each before the measurement, and those first times are saved separately. Each operation edits the `tail` of the integral document and requests hover, completion and `waitForDiagnostics` for the latest version at the same time. Times run from the edit notification to receiving each response, so they include waiting for the foreground document to be analyzed again. The time of the last diagnostics notification for the latest version is saved separately. The response bodies, the diagnostics version and the presence of errors are checked. The number of background documents whose analysis had not completed when the foreground operation finished is also recorded, to identify the samples that really ran in parallel. With 10 operations per condition and session and 5 sessions per configuration, each condition has 50 samples.
 
-Linux の `smaps_rollup` の `Pss` を、サーバーから起動された全子プロセスについて採取する。採取の間には 100 ms の待機を入れ、各標本の経過時間・プロセス別 PSS・合計 PSS を保持する。共有ページは PSS の割合で数える。プロセス別の最大値の合算と、同じ標本内の合計の最大値を区別する。全操作の完了後の PSS も記録する。採取の例外は計測を失敗にする。通常の逐次シナリオは RSS のみを採取し、PSS の読み取り費用を含めない。
+`Pss` from Linux `smaps_rollup` is sampled for all child processes started by the server. Samples are 100 ms apart, and each keeps the elapsed time, the PSS per process and the total PSS. PSS counts shared pages proportionally. The sum of the maxima per process is distinguished from the maximum of the total within one sample. PSS after all operations is recorded as well. An exception while sampling fails the measurement. The ordinary sequential scenario samples only RSS and does not include the cost of reading PSS.
 
-## 起動とプロジェクト索引
+## Startup and project index
 
-公式 Lean 4.35.0 と同じ Mathlib を使い、helios で各条件 5 回を採用する。外部 CPU の上限は開始前・実行中とも 0.75 cores。OS のファイルキャッシュを保ち、条件を反復ごとに交互にする。参照索引の永続化の比較は `df0bdf2` を対象とし、実行ファイルの SHA-256、全標本、採用判定、応答の hash は [起動と索引の集計](https://github.com/conao3/rust-leansail/blob/master/docs/mathlib-index-results.json) に保存する。
+The official Lean 4.35.0 and the same Mathlib are used, with 5 accepted runs per condition on helios. The external CPU limit is 0.75 cores before the start and during the run. The OS file cache is kept, and conditions alternate per repetition. The comparison of the persistent reference index covers `df0bdf2`. The [startup and index summary](https://github.com/conao3/rust-leansail/blob/master/docs/mathlib-index-results.json) holds the SHA-256 of the executables, all samples, the acceptance decisions and the response hashes.
 
-`upstream` は公式 `lean --server`、`baseline` は上流のハンドラーを使う計測用 backend の単独起動、`no-cache` は Rust host と `.ilean` からの索引構築、`leansail` は各比較の実行ファイルに対応する検証済み永続索引の読み込み、`no-index` はプロジェクト全体の `.ilean` 索引を省く対照である。`no-index` は計測用の条件で、worker が解析した文書の参照情報を保持する。
+`upstream` is the official `lean --server`. `baseline` runs the measurement backend alone with the upstream handlers. `no-cache` uses the Rust host and builds the index from `.ilean` files. `leansail` loads the validated persistent index of the executable under comparison. `no-index` is a control that leaves out the project-wide `.ilean` index. `no-index` exists only for measurement and keeps the references of documents analyzed by the workers.
 
-### workspace/symbol の検索
+### workspace/symbol search
 
-`workspace/symbol` は native Lean で module ごとの定義名と UTF-16 の範囲を準備し、参照索引と一緒に永続化する。検索では準備済みの定義だけを走査し、上流の fuzzy match、整列規則、整列後の先頭 1,000 件の選択を適用する。未保存文書とファイル監視の更新は各要求の参照に反映する。キャッシュの再利用が再計算と等しいことを Lean の `reuseDefinitions_eq` で検査する。
+`workspace/symbol` prepares the definition names and UTF-16 ranges of each module in native Lean and persists them with the reference index. A search scans only the prepared definitions and applies the upstream fuzzy match, sorting rules and selection of the first 1,000 sorted results. Unsaved documents and updates from file watching appear in the references of each request. `reuseDefinitions_eq` checks in Lean that reusing the cache equals recomputation.
 
-改善前は参照索引の永続化を含む `cec5cc6`、改善後は `c7ec746`。helios、公式 Lean 4.35.0、同じ Mathlib v4.35.0、同じ release host を使う。`make bench-mathlib-index` の 3 文書・`aecover_ball` のシナリオで、素の Lean・改善前・改善後を交互に各 5 回採用する。開始前と実行中の外部 CPU の上限は 0.75 cores。改善前後とも cache hit を必須にする。標本、実行ファイルの SHA-256、採用・除外と応答の hash は [検索の集計](https://github.com/conao3/rust-leansail/blob/master/docs/mathlib-symbol-results.json) が持つ。
+"Before" is `cec5cc6`, which includes the persistent reference index, and "after" is `c7ec746`. They use helios, the official Lean 4.35.0, the same Mathlib v4.35.0 and the same release host. In the `make bench-mathlib-index` scenario with 3 documents and `aecover_ball`, plain Lean, before and after alternate with 5 accepted runs each. The external CPU limit is 0.75 cores before the start and during the run. Both before and after require a cache hit. The [search summary](https://github.com/conao3/rust-leansail/blob/master/docs/mathlib-symbol-results.json) holds the samples, the SHA-256 of the executables, accepted and rejected runs and the response hashes.
 
-通常計測の中央値 / p95（ms）。warm は索引と文書の準備後の 3 回のうち後続 2 回で、各文書・各条件 10 標本。短縮率は改善前の中央値に対する割合である。
+Median / p95 (ms) of the normal measurement. "Warm" is the last 2 of 3 runs after the index and documents are ready, with 10 samples per document and condition. The reduction is relative to the median before.
 
-| 文書                    |    素の Lean warm |       改善前 warm |     改善後 warm | 短縮率 |
-| ----------------------- | ----------------: | ----------------: | --------------: | -----: |
-| IntegralEqImproper.lean | 844.967 / 856.185 | 707.883 / 714.545 | 80.736 / 82.852 |  88.6% |
-| FiniteDimension.lean    | 818.698 / 833.758 | 706.462 / 717.417 | 82.328 / 83.472 |  88.3% |
-| Tactic.lean             | 861.640 / 874.151 | 708.878 / 721.304 | 82.751 / 86.187 |  88.3% |
+| Document | Plain Lean warm | Before warm | After warm | Reduction |
+| --- | ---: | ---: | ---: | ---: |
+| IntegralEqImproper.lean | 844.967 / 856.185 | 707.883 / 714.545 | 80.736 / 82.852 | 88.6% |
+| FiniteDimension.lean | 818.698 / 833.758 | 706.462 / 717.417 | 82.328 / 83.472 | 88.3% |
+| Tactic.lean | 861.640 / 874.151 | 708.878 / 721.304 | 82.751 / 86.187 | 88.3% |
 
-cold と準備後の初回は各文書・各条件 5 標本である。
+"Cold" and the first run after preparation have 5 samples per document and condition.
 
-| 文書                    |       改善前 cold |     改善後 cold | 改善前・準備後の初回 | 改善後・準備後の初回 |
-| ----------------------- | ----------------: | --------------: | -------------------: | -------------------: |
-| IntegralEqImproper.lean |   38.401 / 39.050 | 39.925 / 40.307 |    704.637 / 724.536 |      83.533 / 84.370 |
-| FiniteDimension.lean    | 734.371 / 737.499 | 88.511 / 90.290 |    714.913 / 715.895 |      84.985 / 93.049 |
-| Tactic.lean             | 737.353 / 748.701 | 89.074 / 91.335 |    714.937 / 718.118 |      83.861 / 86.176 |
+| Document | Before cold | After cold | Before, first after preparation | After, first after preparation |
+| --- | ---: | ---: | ---: | ---: |
+| IntegralEqImproper.lean | 38.401 / 39.050 | 39.925 / 40.307 | 704.637 / 724.536 | 83.533 / 84.370 |
+| FiniteDimension.lean | 734.371 / 737.499 | 88.511 / 90.290 | 714.913 / 715.895 | 84.985 / 93.049 |
+| Tactic.lean | 737.353 / 748.701 | 89.074 / 91.335 | 714.937 / 718.118 | 83.861 / 86.176 |
 
-積分の cold は両構成とも全 5 回で 0 件の部分結果、準備後の workspace/symbol は全 3 文書・全採用回で 2 件。準備後の workspace/symbol・参照・定義・ハイライトは、返却順序を含む応答本文の hash が素の Lean と一致する。空文字列、大小文字、短い fuzzy query、Unicode、private 名、1,100 件からの上位 1,000 件、未保存文書の編集と close、`.ilean` の変更・削除、永続索引の再読込は `tests/workspace_symbols.py` で上流と比較する。
+For the integral document, "cold" returned a partial result with 0 items in all 5 runs of both configurations. After preparation, workspace/symbol returned 2 items for all 3 documents in every accepted run. After preparation, the hashes of the response bodies of workspace/symbol, references, definition and highlight, including the result order, match plain Lean. `tests/workspace_symbols.py` compares with upstream the empty string, letter case, short fuzzy queries, Unicode, private names, the top 1,000 of 1,100 items, editing and closing unsaved documents, changing and deleting `.ilean` files, and reloading the persistent index.
 
-索引の準備時間の中央値は 5.668 → 5.762 秒、3 文書解析後の Watchdog PSS 中央値は 457.1 → 484.0 MiB、全プロセス PSS 中央値は 2940.7 → 2967.8 MiB。payload は 396.8 → 420.7 MiB で、検索用データの保持量も含む。
+The median time to prepare the index goes from 5.668 to 5.762 seconds, the median Watchdog PSS after analyzing 3 documents from 457.1 to 484.0 MiB, and the median PSS of all processes from 2940.7 to 2967.8 MiB. The payload goes from 396.8 to 420.7 MiB, which includes the data kept for searching.
 
-段階計測は通常計測と分け、改善前後を交互に各 5 セッション、計 30 warm 標本ずつ採用する。約 131 万件の参照に約 40.8 万件の定義がある。表示名は `String → Name → privateToUserName? → String` の規則で作る。改善前の計測用 handler は走査・名前変換・照合を分けるための中間配列を確保する。この配列とトレースの費用を含むため、通常計測との時間の差も区別する。
+The staged measurement is separate from the normal one and alternates before and after, with 5 accepted sessions and 30 warm samples each. About 1.31 million references contain about 408,000 definitions. Display names follow the rule `String → Name → privateToUserName? → String`. The measurement handler for "before" allocates intermediate arrays to separate scanning, name conversion and matching. Its times include these arrays and the tracing cost, so they differ from the normal measurement.
 
-| 段階                          |            改善前 ms |          改善後 ms |
-| ----------------------------- | -------------------: | -----------------: |
-| module の参照表の構築         |        4.790 / 4.904 |      4.911 / 5.154 |
-| 全参照の走査と定義の抽出      |    136.280 / 146.723 | 索引の準備時に実行 |
-| 表示名の変換                  |    568.832 / 587.070 | 索引の準備時に実行 |
-| 準備済みの定義の参照・更新    | 走査・名前変換に含む |      8.757 / 9.858 |
-| fuzzy match                   |      62.208 / 64.778 |    68.517 / 72.046 |
-| 順位付けと先頭 1,000 件の選択 |        0.047 / 0.051 |      0.043 / 0.052 |
-| 結果の位置と構造体の生成      |        0.013 / 0.021 |      0.013 / 0.019 |
-| JSON の構築                   |        0.019 / 0.020 |      0.017 / 0.019 |
-| JSON の直列化                 |        0.023 / 0.033 |      0.023 / 0.031 |
-| backend の書き出し            |        0.016 / 0.023 |      0.016 / 0.024 |
-| クライアント往復の残り        |        0.599 / 0.714 |      0.581 / 0.629 |
-| クライアント往復の全体        |    774.097 / 802.909 |    82.862 / 86.801 |
+| Stage | Before ms | After ms |
+| --- | ---: | ---: |
+| Build the reference table of modules | 4.790 / 4.904 | 4.911 / 5.154 |
+| Scan all references and extract definitions | 136.280 / 146.723 | done when preparing the index |
+| Convert display names | 568.832 / 587.070 | done when preparing the index |
+| Look up and update prepared definitions | included in scanning and name conversion | 8.757 / 9.858 |
+| fuzzy match | 62.208 / 64.778 | 68.517 / 72.046 |
+| Rank and select the first 1,000 | 0.047 / 0.051 | 0.043 / 0.052 |
+| Build result positions and structures | 0.013 / 0.021 | 0.013 / 0.019 |
+| Build JSON | 0.019 / 0.020 | 0.017 / 0.019 |
+| Serialize JSON | 0.023 / 0.033 | 0.023 / 0.031 |
+| Write from the backend | 0.016 / 0.023 | 0.016 / 0.024 |
+| Rest of the client round trip | 0.599 / 0.714 | 0.581 / 0.629 |
+| Whole client round trip | 774.097 / 802.909 | 82.862 / 86.801 |
 
-「クライアント往復の残り」は、同じ標本のクライアント応答時間から backend 内の段階計測の合計を引いた値である。Rust の転送、OS の待機、クライアントの受信と JSON 読取、トレースの境界の費用を含む推定値として扱う。表示名の変換と全参照の走査が主な改善対象で、現行の照合と順位付けは native Lean の上流実装を使う。
+"Rest of the client round trip" is the client response time minus the sum of the stages inside the backend for the same sample. Treat it as an estimate that includes forwarding in Rust, waiting in the OS, receiving and parsing JSON in the client, and the cost at the trace boundaries. Converting display names and scanning all references are the main targets of the improvement. Matching and ranking use the upstream implementation in native Lean.
 
-| 条件              | 採用 | 負荷除外 | 開始前の見送り | 中断 |
-| ----------------- | ---: | -------: | -------------: | ---: |
-| 通常 / 素の Lean  |    5 |        0 |              1 |    0 |
-| 通常 / 改善前     |    5 |        1 |              1 |    0 |
-| 通常 / 改善後     |    5 |        1 |              0 |    0 |
-| 段階計測 / 改善前 |    5 |        2 |              0 |    0 |
-| 段階計測 / 改善後 |    5 |        0 |              0 |    0 |
+| Condition | Accepted | Rejected for load | Skipped before start | Interrupted |
+| --- | ---: | ---: | ---: | ---: |
+| normal / plain Lean | 5 | 0 | 1 | 0 |
+| normal / before | 5 | 1 | 1 | 0 |
+| normal / after | 5 | 1 | 0 | 0 |
+| staged / before | 5 | 2 | 0 | 0 |
+| staged / after | 5 | 0 | 0 | 0 |
 
-全条件で各 5 回が揃う。文書の elaboration を待つ cold の定義・ハイライトは文書解析の待ち時間として扱う。
+All conditions have 5 runs. For definition and highlight, "cold" waits for the elaboration of the document, so it counts as waiting for analysis.
 
-#### 検索の再現手順
+#### Reproducing the search measurement
 
-`toolchain_prefix` は「再現手順」で取得した公式 toolchain の root とする。まず通常計測の backend を作り、各実行ファイルの索引を準備する。`before` は参照索引の永続化を含む比較条件である。
+`toolchain_prefix` is the root of the official toolchain from "Reproduction steps". First build the backends for the normal measurement and prepare the index of each executable. `before` is the condition that includes the persistent reference index.
 
 ```bash
 nix develop --command python3 tests/mathlib_symbols_profile.py \
@@ -426,7 +426,7 @@ nix develop --command make bench-mathlib-index \
   BENCH_ARGS="--toolchain $toolchain_prefix --backend target/mathlib-trace-backend/.lake/build/bin/leansail-backend --before-backend target/symbol-before/.lake/build/bin/leansail-backend --server upstream --server before --server leansail --index-cache-dir target/symbol-cache --require-cache-hit --samples 3 --repetitions 5 --wait-idle --resume --output target/symbol-comparison.json"
 ```
 
-段階計測用には、次の 2 つの backend を作る。それぞれに同じ `bench-mathlib-index-prime` を実行して索引を準備する。
+Build these 2 backends for the staged measurement. Run the same `bench-mathlib-index-prime` on each to prepare its index.
 
 ```bash
 nix develop --command python3 tests/mathlib_symbols_profile.py \
@@ -441,123 +441,123 @@ nix develop --command python3 tests/mathlib_symbols_report.py \
   --output target/symbol-summary.json
 ```
 
-### 起動の段階
+### Startup stages
 
-起動だけのシナリオは、初期化して積分の文書を開き、診断まで要求を送らない。時刻はクライアントのプロセス起動開始を 0 とする。`publishDiagnostics` は空の通知と非空の通知を分ける。既存の「起動から最初の診断」の指標は後者である。
+The startup-only scenario initializes, opens the integral document and sends no request until diagnostics arrive. Time 0 is when the client starts the process. Empty and non-empty `publishDiagnostics` notifications are separate. "Startup to first diagnostics" in the other tables means the non-empty one.
 
-下表は Leansail の `.ilean` 方式の中央値で、単位は ms。初期化後の PSS 採取も、クライアントが `didOpen` を送るまでの時刻に含む。中央値どうしの差を処理時間とする代わりに、各回の差を別に集計する。
+The table shows Leansail medians with the `.ilean` method in ms. Sampling PSS after initialization is included in the time until the client sends `didOpen`. Processing times are summarized from the differences within each run, not from differences between medians.
 
-| 段階                                  |     起動からの時刻 ms |
-| ------------------------------------- | --------------------: |
-| host の主ループ                       |                 1.346 |
-| backend の spawn 完了                 |                 1.859 |
-| backend の main                       |                37.459 |
-| initialize 応答の受信                 |                38.247 |
-| didOpen の backend への転送           |                56.811 |
-| worker の spawn 開始                  |                59.030 |
-| worker の受付開始                     |                94.745 |
-| Lake setup の開始 / 完了              |    97.669 / 1,454.436 |
-| import の開始 / 完了                  | 1,454.556 / 2,641.304 |
-| 最初の publishDiagnostics（空を含む） |               298.338 |
-| 最初の非空 publishDiagnostics         |             6,688.016 |
+| Stage | Time from startup ms |
+| --- | ---: |
+| Host main loop | 1.346 |
+| Backend spawned | 1.859 |
+| Backend main | 37.459 |
+| Initialize response received | 38.247 |
+| didOpen forwarded to the backend | 56.811 |
+| Worker spawn started | 59.030 |
+| Worker accepts requests | 94.745 |
+| Lake setup start / end | 97.669 / 1,454.436 |
+| Import start / end | 1,454.556 / 2,641.304 |
+| First publishDiagnostics (may be empty) | 298.338 |
+| First non-empty publishDiagnostics | 6,688.016 |
 
-ハンドラーの追加初期化は 0.022 ms、Lake setup は 1,356.767 ms、import は 1,190.270 ms。ハイライトと semantic tokens のキャッシュの構築は、対応する要求の受付時に行う。
+The additional handler initialization takes 0.022 ms, Lake setup 1,356.767 ms and import 1,190.270 ms. The highlight and semantic tokens caches are built when the corresponding request arrives.
 
-| 条件                          | 最初の非空診断の中央値 / p95 ms |
-| ----------------------------- | ------------------------------: |
-| 素の Lean                     |             6681.644 / 6745.835 |
-| 上流ハンドラーの backend 単独 |             6670.366 / 6693.101 |
-| Leansail・.ilean              |             6688.016 / 6746.991 |
-| 索引を省く対照                |             6332.783 / 6504.002 |
+| Condition | Median / p95 to first non-empty diagnostics ms |
+| --- | ---: |
+| Plain Lean | 6681.644 / 6745.835 |
+| Backend alone with upstream handlers | 6670.366 / 6693.101 |
+| Leansail with .ilean | 6688.016 / 6746.991 |
+| Control without the index | 6332.783 / 6504.002 |
 
-素の Lean と Leansail の組ごとの差の中央値は +6.372 ms、5 組の中央値の bootstrap 95% 区間は −40.048〜+65.487 ms である。約 0.57 秒の固定した遅延は再現しない。6.903 秒と 7.469 秒は二つの Leansail 条件の中央値で、対応する素の Lean は 6.732 秒だった。この二つの Leansail 条件でも、組ごとの差の中央値は 95.1 ms である。段階ログと初期化の費用は、中央値の差を追加キャッシュの初期化コストとみなす根拠を示していない。当該 5 回の各段階への帰属は、その時の段階ログが揃わないため未特定である。
+The median paired difference between plain Lean and Leansail is +6.372 ms, and the bootstrap 95% interval of the median over 5 pairs is -40.048 to +65.487 ms. A fixed delay of about 0.57 seconds does not reproduce. The values 6.903 and 7.469 seconds are medians of two Leansail conditions, and plain Lean took 6.732 seconds in the same comparison. Even between those two Leansail conditions, the median paired difference is 95.1 ms. The stage logs and the initialization cost give no grounds for attributing the difference of medians to initializing the additional caches. Attribution of those 5 runs to stages is unknown, because their stage logs are incomplete.
 
-索引を省く対照は、素の Lean より組ごとの差の中央値で 337.3 ms 短い。Lake setup と import の後も並行する `.ilean` の読み込みが、文書の解析と CPU を使うことを切り分ける対照である。host の転送とハンドラー登録の費用とは区別する。
+The control without the index is 337.3 ms faster than plain Lean in the median paired difference. It shows that loading `.ilean` files, which continues in parallel after Lake setup and import, competes with document analysis for CPU. This is distinct from the cost of forwarding in the host and registering handlers.
 
-### 索引の準備と保持量
+### Index preparation and retained memory
 
-この節の保持量・要求時間・セッション間共有は、参照索引だけを保存する `df0bdf2` の条件である。定義名と範囲を含む `c7ec746` の保持量と要求時間は「workspace/symbol の検索」が持つ。
+Retained memory, request times and sharing between sessions in this section apply to `df0bdf2`, which saves only the reference index. "workspace/symbol search" has the retained memory and request times of `c7ec746`, which includes definition names and ranges.
 
-依存プロジェクトの `.ilean` 9,049 本と公式 toolchain の 2,546 本、計 11,595 本（366.1 MiB）を対象にする。上流はこれらを Watchdog が非同期に読み込み、全 worker に共有する。永続化では同じ索引を Lean の compacted region に保存し、次のセッションで読み込む。ディスク上の payload は 396.8 MiB。
+The index covers 9,049 `.ilean` files of the dependent project and 2,546 of the official toolchain, 11,595 files in total (366.1 MiB). Upstream loads them asynchronously in the Watchdog and shares them with all workers. The persistent method saves the same index in a Lean compacted region and loads it in the next session. The payload on disk is 396.8 MiB.
 
-各条件 5 セッション。下表の時間は中央値 / p95、メモリは 3 文書の解析と要求が済んだ同時点の中央値である。全プロセスの PSS は各標本で合算してから集計する。
+Each condition has 5 sessions. Times in the table are median / p95, and memory is the median at the same moment after the analysis of 3 documents and their requests. The PSS of all processes is summed per sample before aggregation.
 
-| 対象                                  |           .ilean 方式 |            永続索引 |
-| ------------------------------------- | --------------------: | ------------------: |
-| 起動からプロジェクト索引の準備完了 ms | 22811.288 / 22910.577 | 5616.544 / 5640.721 |
-| 最初の文書と索引の準備完了 ms         | 22811.717 / 22910.963 | 7822.702 / 7945.663 |
-| 最初の非空診断 ms                     |   6733.733 / 6788.132 | 6717.351 / 6756.275 |
-| Watchdog PSS MiB                      |                1169.9 |               456.5 |
-| Rust host PSS MiB                     |                   1.8 |                 1.8 |
-| 全プロセス PSS MiB                    |                3610.7 |              2937.5 |
+| Target | .ilean method | Persistent index |
+| --- | ---: | ---: |
+| Startup to project index ready ms | 22811.288 / 22910.577 | 5616.544 / 5640.721 |
+| First document and index ready ms | 22811.717 / 22910.963 | 7822.702 / 7945.663 |
+| First non-empty diagnostics ms | 6733.733 / 6788.132 | 6717.351 / 6756.275 |
+| Watchdog PSS MiB | 1169.9 | 456.5 |
+| Rust host PSS MiB | 1.8 | 1.8 |
+| PSS of all processes MiB | 3610.7 | 2937.5 |
 
-索引の準備を 17.204 秒（75.4%）、Watchdog の PSS を 713.4 MiB（61.0%）縮める。全プロセスの保持 PSS は 18.6% 減る。非空診断の組ごとの差の中央値は −17.3 ms、bootstrap 95% 区間は −70.8〜+45.2 ms で、起動の固定した遅延を追加しない。読み込みの約 5.6 秒は、入力と payload の hash 確認を含む。検証完了から領域の読み込みまでは数 ms である。
+Index preparation is 17.204 seconds (75.4%) shorter and the Watchdog PSS 713.4 MiB (61.0%) smaller. The retained PSS of all processes falls by 18.6%. The median paired difference to the first non-empty diagnostics is -17.3 ms with a bootstrap 95% interval of -70.8 to +45.2 ms, so no fixed startup delay is added. The load of about 5.6 seconds includes hashing the inputs and the payload. From the end of validation to the loaded region takes a few ms.
 
-索引を省く対照の Watchdog PSS は 53.4 MiB。`.ilean` 方式との差 1,116.5 MiB は、索引とその構築に伴って保持するメモリの上限になる。文書の import 環境と InfoTree は FileWorker に属する。索引の永続化の効果は Watchdog の保持量として評価する。
+The Watchdog PSS of the control without the index is 53.4 MiB. The difference of 1,116.5 MiB to the `.ilean` method is an upper bound on the memory retained by the index and its construction. The import environment and InfoTree of a document belong to its FileWorker. The effect of persisting the index is evaluated on the memory retained by the Watchdog.
 
-### 要求の応答時間
+### Request response times
 
-`cold` は各 `didOpen` の直後に 4 要求を同時送信する。`warm` は `waitForDiagnostics` と `waitForILeans` の完了後に 3 回送るうち、初回を別集計した後続 2 回である。初回は各 5 標本、反復は各 10 標本。第 2・第 3 文書の `cold` では、プロジェクト索引自体は準備済みで、開いた文書の解析を開始した直後に当たる。
+`cold` sends 4 requests at once right after each `didOpen`. `warm` is the last 2 of 3 runs after `waitForDiagnostics` and `waitForILeans` finish; the first is summarized separately. First runs have 5 samples and repeated runs 10. For the second and third documents, `cold` falls right after the analysis of the opened document starts, while the project index is already prepared.
 
-時間は中央値 / p95、単位 ms。参照・定義・ハイライトは末尾の `twice`、workspace/symbol は `aecover_ball` を対象にする。
+Times are median / p95 in ms. References, definition and highlight target the `twice` at the end, and workspace/symbol targets `aecover_ball`.
 
-| 文書                    | 要求             |           .ilean cold |           永続 cold |       .ilean warm |         永続 warm |
-| ----------------------- | ---------------- | --------------------: | ------------------: | ----------------: | ----------------: |
-| IntegralEqImproper.lean | 参照             |       39.027 / 39.676 |     39.459 / 39.782 |   20.403 / 22.673 |   12.566 / 12.876 |
-| IntegralEqImproper.lean | ハイライト       |   7447.697 / 7466.075 | 7382.636 / 7432.286 |     1.142 / 1.468 |     1.088 / 1.273 |
-| IntegralEqImproper.lean | 定義             |   6683.762 / 6739.912 | 6660.385 / 6712.495 |   20.057 / 21.337 |   13.162 / 13.724 |
-| IntegralEqImproper.lean | workspace/symbol |       38.927 / 39.633 |     39.407 / 39.706 | 842.942 / 865.089 | 702.405 / 719.386 |
-| FiniteDimension.lean    | 参照             |         9.122 / 9.179 |       3.557 / 3.696 |   18.709 / 21.232 |   12.583 / 13.859 |
-| FiniteDimension.lean    | ハイライト       | 10340.156 / 10684.759 | 9408.265 / 9429.901 |     0.720 / 0.911 |     0.731 / 0.894 |
-| FiniteDimension.lean    | 定義             | 10102.633 / 10414.280 | 9140.532 / 9170.335 |   19.205 / 20.541 |   13.339 / 14.207 |
-| FiniteDimension.lean    | workspace/symbol |     905.518 / 913.419 |   735.866 / 744.116 | 807.098 / 810.961 | 711.212 / 732.751 |
-| Tactic.lean             | 参照             |        7.559 / 11.416 |       2.805 / 3.287 |   18.192 / 21.228 |   12.377 / 12.957 |
-| Tactic.lean             | ハイライト       |   3474.721 / 3577.312 | 2808.056 / 3751.270 |     0.625 / 0.743 |     0.626 / 1.663 |
-| Tactic.lean             | 定義             |   3474.667 / 3576.969 | 2807.335 / 3750.197 |   18.781 / 19.409 |   12.750 / 13.209 |
-| Tactic.lean             | workspace/symbol |     882.474 / 900.546 |   736.948 / 763.686 | 853.176 / 864.867 | 711.679 / 731.997 |
+| Document | Request | .ilean cold | Persistent cold | .ilean warm | Persistent warm |
+| --- | --- | ---: | ---: | ---: | ---: |
+| IntegralEqImproper.lean | References | 39.027 / 39.676 | 39.459 / 39.782 | 20.403 / 22.673 | 12.566 / 12.876 |
+| IntegralEqImproper.lean | Highlight | 7447.697 / 7466.075 | 7382.636 / 7432.286 | 1.142 / 1.468 | 1.088 / 1.273 |
+| IntegralEqImproper.lean | Definition | 6683.762 / 6739.912 | 6660.385 / 6712.495 | 20.057 / 21.337 | 13.162 / 13.724 |
+| IntegralEqImproper.lean | workspace/symbol | 38.927 / 39.633 | 39.407 / 39.706 | 842.942 / 865.089 | 702.405 / 719.386 |
+| FiniteDimension.lean | References | 9.122 / 9.179 | 3.557 / 3.696 | 18.709 / 21.232 | 12.583 / 13.859 |
+| FiniteDimension.lean | Highlight | 10340.156 / 10684.759 | 9408.265 / 9429.901 | 0.720 / 0.911 | 0.731 / 0.894 |
+| FiniteDimension.lean | Definition | 10102.633 / 10414.280 | 9140.532 / 9170.335 | 19.205 / 20.541 | 13.339 / 14.207 |
+| FiniteDimension.lean | workspace/symbol | 905.518 / 913.419 | 735.866 / 744.116 | 807.098 / 810.961 | 711.212 / 732.751 |
+| Tactic.lean | References | 7.559 / 11.416 | 2.805 / 3.287 | 18.192 / 21.228 | 12.377 / 12.957 |
+| Tactic.lean | Highlight | 3474.721 / 3577.312 | 2808.056 / 3751.270 | 0.625 / 0.743 | 0.626 / 1.663 |
+| Tactic.lean | Definition | 3474.667 / 3576.969 | 2807.335 / 3750.197 | 18.781 / 19.409 | 12.750 / 13.209 |
+| Tactic.lean | workspace/symbol | 882.474 / 900.546 | 736.948 / 763.686 | 853.176 / 864.867 | 711.679 / 731.997 |
 
-第 1 文書の `cold` の参照検索と workspace/symbol は、両方式とも 5 回すべて結果 0 件。短い応答は索引の準備前の部分結果である。準備後は参照 3 件、workspace/symbol 2 件、定義 1 件、ハイライト 3 件で、全 3 文書・全採用セッションの応答本文の hash が上流と一致する。ハイライトの解析完了後の初回構築は `first_after_ready` に分ける。永続化の比較に初回構築と反復を混ぜない。
+For the first document, `cold` references and workspace/symbol returned 0 results in all 5 runs of both methods. The short responses are partial results from before the index was ready. After preparation there are 3 references, 2 workspace/symbol results, 1 definition and 3 highlights, and the hashes of the response bodies match upstream for all 3 documents and all accepted sessions. The first highlight build after analysis is separated as `first_after_ready`. The comparison of the persistent index does not mix first builds with repeated runs.
 
-文書の elaboration を待つ cold の定義とハイライトは、プロジェクト索引の読み込みだけでは即時応答にならない。追加共有で省ける時間の上限も、索引の準備時間とこの解析待ちを区別する。準備後の workspace/symbol には索引全体の検索時間が含まれる。
+Loading the project index alone does not make `cold` definition and highlight immediate, because they wait for the elaboration of the document. The upper bound on what further sharing could save also has to separate index preparation from this wait. After preparation, workspace/symbol includes the time to search the whole index.
 
-### セッション間の共有
+### Sharing between sessions
 
-文書を開かず、検証済みの同じ索引を 2 セッションで読み、同じ workspace/symbol の検索後に `/proc/<pid>/smaps` で `snapshot.bin` のマッピングだけを集計する。各条件 5 回、すべて cache hit を確認する。
+Two sessions load the same validated index without opening a document. After the same workspace/symbol search, only the mapping of `snapshot.bin` is summed from `/proc/<pid>/smaps`. Each condition has 5 runs, all with a confirmed cache hit.
 
-| 索引ファイルのマッピング | 1 セッション | 2 セッションの合計 |
-| ------------------------ | -----------: | -----------------: |
-| RSS MiB                  |        395.1 |              790.2 |
-| PSS MiB                  |        395.1 |              395.1 |
-| Shared_Clean MiB         |          0.0 |              790.2 |
-| Private_Dirty MiB        |          0.0 |                0.0 |
+| Mapping of the index file | 1 session | Total of 2 sessions |
+| --- | ---: | ---: |
+| RSS MiB | 395.1 | 790.2 |
+| PSS MiB | 395.1 | 395.1 |
+| Shared_Clean MiB | 0.0 | 790.2 |
+| Private_Dirty MiB | 0.0 | 0.0 |
 
-索引の読み込み専用ページは OS が共有し、2 セッション目の索引について 395.1 MiB の重複を省く。1 Watchdog 内の worker 間も同じプロジェクト索引を使う。worker ごとの追加コピーを共有化して減らす余地は、この索引には 0 MiB である。3 文書の worker の解析状態は別の保持データとして扱う。数値で効果を確認できる最小構成として、Lean の永続領域と既存の Watchdog の共有を使う。
+The OS shares the read-only pages of the index, which saves 395.1 MiB of duplication for the index of the second session. The workers of one Watchdog use the same project index too, so this index has 0 MiB of copies per worker left to share. The analysis state of the workers for the 3 documents is separate retained data. The smallest configuration with a measured effect is used: the persistent Lean region and the existing sharing by the Watchdog.
 
-### 採用と除外
+### Accepted and rejected runs
 
-除外は実行中の外部 CPU、見送りは開始前の外部 CPU が基準を超えた回である。中断は全て 0 回。揃った条件は全て 5 回を採用する。
+Rejected runs exceeded the external CPU limit during the run, and skipped runs exceeded it before the start. No run was interrupted. Every complete condition has 5 accepted runs.
 
-| シナリオ / 条件             | 採用 | 負荷除外 | 開始前の見送り | 判定     |
-| --------------------------- | ---: | -------: | -------------: | -------- |
-| 起動 / upstream             |    5 |        0 |              0 | 計測済み |
-| 起動 / no-cache             |    5 |        0 |              0 | 計測済み |
-| 起動 / baseline             |    5 |        0 |              0 | 計測済み |
-| 起動 / no-index             |    5 |        0 |              0 | 計測済み |
-| 永続化 / leansail           |    5 |        0 |              1 | 計測済み |
-| 永続化 / no-cache           |    5 |        1 |              1 | 計測済み |
-| 対照 / upstream             |    5 |        0 |              0 | 計測済み |
-| 対照 / no-cache             |    5 |        0 |              0 | 計測済み |
-| 対照 / 初回構築の参考       |    3 |        0 |              7 | 未計測   |
-| 対照 / no-index             |    5 |        0 |              7 | 計測済み |
-| 同じ索引の 2 セッション共有 |    5 |        0 |              0 | 計測済み |
+| Scenario / condition | Accepted | Rejected for load | Skipped before start | Decision |
+| --- | ---: | ---: | ---: | --- |
+| startup / upstream | 5 | 0 | 0 | measured |
+| startup / no-cache | 5 | 0 | 0 | measured |
+| startup / baseline | 5 | 0 | 0 | measured |
+| startup / no-index | 5 | 0 | 0 | measured |
+| persistence / leansail | 5 | 0 | 1 | measured |
+| persistence / no-cache | 5 | 1 | 1 | measured |
+| control / upstream | 5 | 0 | 0 | measured |
+| control / no-cache | 5 | 0 | 0 | measured |
+| control / reference for the initial build | 3 | 0 | 7 | not measured |
+| control / no-index | 5 | 0 | 7 | measured |
+| 2 sessions sharing the same index | 5 | 0 | 0 | measured |
 
-初回構築の参考は `cache miss` 3 回だけで、5 回の分布としては **未計測**。cache hit の 5 回とは分ける。別に、文書を開かず保存完了を待った準備 1 回は約 58.9 秒で、初回作成の参考値である。保存は索引の準備完了とは別のタスクで行う。短いセッションでの保存完了率と、cache miss の p95 は未計測である。
+The reference for the initial build has only 3 runs with a `cache miss`, so its distribution over 5 runs is **not measured**. It is kept apart from the 5 cache hits. Separately, one preparation that opened no document and waited for the save took about 58.9 seconds, which is a reference value for the initial creation. Saving runs in a separate task from index readiness. How often short sessions finish saving and the p95 of a cache miss are not measured.
 
-### 有効性と再現手順
+### Validity and reproduction steps
 
-キーは `.ilean` の全内容とパス、形式の版、toolchain、host と backend の内容、Lake manifest、探索先の順序、作業ディレクトリから作る。payload の SHA-256 も照合する。入力の hash・版・toolchain・payload の hash の一致と受理条件を Lean の 5 件の定理で検査し、leanfran で生成した Rust 関数を実際に呼ぶ。ファイルの読み書きと compacted region 自体の正しさは証明の範囲外で、内容変更・同じ長さと更新時刻での変更・版・toolchain・探索順序・破損・実際の通信を検査する。
+The key covers the contents and paths of all `.ilean` files, the format version, the toolchain, the contents of the host and backend, the Lake manifest, the order of the search paths and the working directory. The SHA-256 of the payload is checked too. The 5 Lean theorems check that acceptance requires matching input hash, version, toolchain and payload hash, and the host calls the Rust functions generated by leanfran. Reading and writing files and the compacted region itself are outside the proofs. Tests check changed contents, changes with equal length and modification time, the version, the toolchain, the search order, corruption and real communication.
 
-保存先は `LEANSAIL_INDEX_CACHE_DIR` で指定でき、既定は `$XDG_CACHE_HOME/leansail/index/`、未設定時は `$HOME/.cache/leansail/index/`。入力のキーごとに payload を保持する。Rust に渡すのはパスと hash で、native Lean のオブジェクトは native Lean が所有する。
+`LEANSAIL_INDEX_CACHE_DIR` selects the directory. The default is `$XDG_CACHE_HOME/leansail/index/`, or `$HOME/.cache/leansail/index/` when `XDG_CACHE_HOME` is unset. A payload is kept per input key, and saving one removes the generations of the same working directory beyond the newest `LEANSAIL_INDEX_CACHE_GENERATIONS` (3 by default). Rust receives only paths and hashes, and native Lean owns the native Lean objects.
 
 ```bash
 toolchain_prefix="$(nix shell nixpkgs#elan --command elan run leanprover/lean4:v4.35.0 lean --print-prefix)"
@@ -573,138 +573,138 @@ nix develop --command python3 tests/mathlib_index_memory.py \
   --server leansail --samples 1 --repetitions 5 --wait-idle --resume \
   --output target/index-sharing.json
 nix develop --command python3 tests/mathlib_startup_report.py \
-  --input 起動 target/startup-stages.json \
-  --input 永続化 target/index-persistence.json \
-  --input 共有 target/index-sharing.json --output target/index-summary.json
+  --input startup target/startup-stages.json \
+  --input persistence target/index-persistence.json \
+  --input sharing target/index-sharing.json --output target/index-summary.json
 ```
 
-準備は Mathlib の依存取得の後に行い、保存完了を待つ。計測用 backend は固定 toolchain の上流ソースに段階時刻を加え、置換箇所とソースの hash を検査してビルドする。FileWorker の計測用コピーは option の重複登録を避ける名前を使い、既定の診断遅延を保つ。実際の素の Lean の診断時間と解析後の応答本文を比較する。`--require-cache-hit` は対象の領域を読んだことを必須とし、相対パスは workspace に移動する前に解決する。`--continue-incomplete` は採用回数の不足を保存して他条件へ進み、集計では「未計測」と表示する。計測中は実行ファイルを保持し、別のビルドで書き換えない。
+Run the preparation after fetching the Mathlib dependencies, and wait until the index is saved. The measurement backend adds stage timestamps to the upstream sources of the pinned toolchain, and its build checks the replaced locations and the source hash. The measurement copy of the FileWorker uses names that avoid registering options twice and keeps the default diagnostics delay. Its diagnostics time and the response bodies after analysis are compared with the real plain Lean. `--require-cache-hit` requires that the target region was loaded, and relative paths are resolved before changing to the workspace. `--continue-incomplete` saves a shortage of accepted runs and moves on to the other conditions, and the summary shows "not measured". Executables are kept during the measurement and must not be overwritten by another build.
 
-## 文書索引と semantic tokens の計測
+## Document index and semantic tokens measurement
 
-計測ホストは helios (論理 CPU 6 個)。改善前は `1fa2f5a` 相当の backend、改善後は `00cbf90` のハイライト索引構築と semantic tokens の最適化を含む backend を使う。同じ公式 Lean 4.35.0 でビルドした両 backend と同じ release host を比較し、hash を JSON に保存する。
+The measurement host is helios (6 logical CPUs). "Before" is a backend equivalent to `1fa2f5a`, and "after" is a backend with the highlight index and semantic tokens optimizations of `00cbf90`. Both backends are built with the same official Lean 4.35.0 and compared with the same release host, and their hashes are saved in the JSON.
 
-| 構成     | ホスト | 採用 | 負荷による完走の除外 | 開始前の見送り | 中断 |
-| -------- | ------ | ---- | -------------------- | -------------- | ---- |
-| 素のLean | helios | 5    | 0                    | 2              | 0    |
-| 改善前   | helios | 5    | 1                    | 0              | 0    |
-| 改善後   | helios | 5    | 6                    | 59             | 1    |
+| Configuration | Host | Accepted | Completed but rejected for load | Skipped before start | Interrupted |
+| --- | --- | --- | --- | --- | --- |
+| Plain Lean | helios | 5 | 0 | 2 | 0 |
+| Before | helios | 5 | 1 | 0 | 0 |
+| After | helios | 5 | 6 | 59 | 1 |
 
-各構成 5 セッション。要求の反復は各 50 標本、初回は各 5 標本、編集は種類ごとに各 10 標本を集計する。時間は **中央値 / p95、単位 ms**。p95 は nearest rank で計算する。5 標本の p95 は最大値になる。全 3 ファイル・7 種類の初回の応答本文は、採用した全構成・全セッションで一致する。
+Each configuration has 5 sessions. Repeated requests have 50 samples each, first requests 5, and edits 10 per kind. Times are **median / p95 in ms**. The p95 uses the nearest rank, so the p95 of 5 samples is the maximum. The first response bodies of all 3 files and 7 kinds of requests match across all accepted configurations and sessions.
 
-中断の 1 回は検証実行のために終了した計測で、`interrupted_sessions` に保存する。改善の対象は初回のハイライト索引と完了した semantic tokens の反復要求である。末尾編集から解析完了は両構成とも約 1.30 秒である。起動とプロジェクト索引は同一条件の段階別計測で評価する。
+The one interrupted run was stopped to run a verification and is saved in `interrupted_sessions`. The improvements target the first highlight index and repeated requests for completed semantic tokens. From an edit at the end to the end of analysis takes about 1.30 seconds in both configurations. Startup and the project index are evaluated by the staged measurements under equal conditions.
 
 ### IntegralEqImproper.lean
 
-| 対象                             | 素のLean             | 改善前              | 改善後              |
-| -------------------------------- | -------------------- | ------------------- | ------------------- |
-| open から解析完了                | 7898.015 / 10367.803 | 8083.488 / 8843.967 | 8676.814 / 9060.701 |
-| textDocument/hover               | 1.351 / 1.541        | 1.546 / 2.011       | 1.582 / 1.859       |
-| textDocument/definition          | 7.655 / 8.587        | 7.314 / 8.143       | 7.925 / 9.877       |
-| textDocument/references          | 7.789 / 9.199        | 7.383 / 7.965       | 7.637 / 10.328      |
-| textDocument/documentHighlight   | 662.849 / 700.836    | 1.038 / 6.675       | 0.926 / 4.263       |
-| textDocument/semanticTokens/full | 74.569 / 94.002      | 75.085 / 90.037     | 4.012 / 6.572       |
-| textDocument/completion          | 341.086 / 446.507    | 334.147 / 409.798   | 338.129 / 430.978   |
-| $/lean/plainGoal                 | 1.628 / 4.078        | 1.648 / 1.993       | 1.629 / 2.071       |
-| ハイライト初回                   | 655.289 / 692.603    | 675.450 / 756.378   | 118.954 / 188.783   |
-| 編集 tail                        | 1304.064 / 1341.211  | 1306.481 / 1340.508 | 1304.430 / 1338.907 |
-| 編集 early                       | 5079.787 / 5446.765  | 5283.485 / 5903.414 | 5229.281 / 5690.638 |
+| Target | Plain Lean | Before | After |
+| --- | --- | --- | --- |
+| Open to analysis complete | 7898.015 / 10367.803 | 8083.488 / 8843.967 | 8676.814 / 9060.701 |
+| textDocument/hover | 1.351 / 1.541 | 1.546 / 2.011 | 1.582 / 1.859 |
+| textDocument/definition | 7.655 / 8.587 | 7.314 / 8.143 | 7.925 / 9.877 |
+| textDocument/references | 7.789 / 9.199 | 7.383 / 7.965 | 7.637 / 10.328 |
+| textDocument/documentHighlight | 662.849 / 700.836 | 1.038 / 6.675 | 0.926 / 4.263 |
+| textDocument/semanticTokens/full | 74.569 / 94.002 | 75.085 / 90.037 | 4.012 / 6.572 |
+| textDocument/completion | 341.086 / 446.507 | 334.147 / 409.798 | 338.129 / 430.978 |
+| $/lean/plainGoal | 1.628 / 4.078 | 1.648 / 1.993 | 1.629 / 2.071 |
+| Highlight, first | 655.289 / 692.603 | 675.450 / 756.378 | 118.954 / 188.783 |
+| Edit tail | 1304.064 / 1341.211 | 1306.481 / 1340.508 | 1304.430 / 1338.907 |
+| Edit early | 5079.787 / 5446.765 | 5283.485 / 5903.414 | 5229.281 / 5690.638 |
 
 ### FiniteDimension.lean
 
-| 対象                             | 素のLean              | 改善前                | 改善後                |
-| -------------------------------- | --------------------- | --------------------- | --------------------- |
-| open から解析完了                | 10989.616 / 11983.693 | 10925.175 / 11185.351 | 10605.040 / 11025.577 |
-| textDocument/hover               | 1.421 / 1.542         | 1.552 / 1.826         | 1.584 / 2.012         |
-| textDocument/definition          | 20.061 / 21.556       | 20.441 / 22.145       | 21.177 / 22.175       |
-| textDocument/references          | 19.526 / 21.742       | 19.580 / 21.287       | 20.206 / 22.307       |
-| textDocument/documentHighlight   | 288.280 / 296.746     | 0.701 / 0.878         | 0.640 / 0.854         |
-| textDocument/semanticTokens/full | 38.475 / 50.286       | 39.441 / 50.418       | 1.659 / 1.732         |
-| textDocument/completion          | 292.421 / 332.624     | 291.776 / 564.438     | 296.554 / 387.128     |
-| $/lean/plainGoal                 | 3.597 / 3.952         | 3.927 / 4.124         | 3.832 / 4.370         |
-| ハイライト初回                   | 291.771 / 305.889     | 283.501 / 285.377     | 67.660 / 70.069       |
-| 編集 tail                        | 685.790 / 895.900     | 691.189 / 756.971     | 689.084 / 741.788     |
-| 編集 early                       | 7244.404 / 7736.203   | 7242.633 / 7470.541   | 7250.354 / 7455.906   |
+| Target | Plain Lean | Before | After |
+| --- | --- | --- | --- |
+| Open to analysis complete | 10989.616 / 11983.693 | 10925.175 / 11185.351 | 10605.040 / 11025.577 |
+| textDocument/hover | 1.421 / 1.542 | 1.552 / 1.826 | 1.584 / 2.012 |
+| textDocument/definition | 20.061 / 21.556 | 20.441 / 22.145 | 21.177 / 22.175 |
+| textDocument/references | 19.526 / 21.742 | 19.580 / 21.287 | 20.206 / 22.307 |
+| textDocument/documentHighlight | 288.280 / 296.746 | 0.701 / 0.878 | 0.640 / 0.854 |
+| textDocument/semanticTokens/full | 38.475 / 50.286 | 39.441 / 50.418 | 1.659 / 1.732 |
+| textDocument/completion | 292.421 / 332.624 | 291.776 / 564.438 | 296.554 / 387.128 |
+| $/lean/plainGoal | 3.597 / 3.952 | 3.927 / 4.124 | 3.832 / 4.370 |
+| Highlight, first | 291.771 / 305.889 | 283.501 / 285.377 | 67.660 / 70.069 |
+| Edit tail | 685.790 / 895.900 | 691.189 / 756.971 | 689.084 / 741.788 |
+| Edit early | 7244.404 / 7736.203 | 7242.633 / 7470.541 | 7250.354 / 7455.906 |
 
 ### Tactic.lean
 
-| 対象                             | 素のLean            | 改善前              | 改善後              |
-| -------------------------------- | ------------------- | ------------------- | ------------------- |
-| open から解析完了                | 3998.374 / 5230.594 | 4022.346 / 4319.118 | 3807.901 / 4345.892 |
-| textDocument/hover               | 1.091 / 1.365       | 1.164 / 1.277       | 1.241 / 1.463       |
-| textDocument/definition          | 19.671 / 21.817     | 19.667 / 20.995     | 19.738 / 20.399     |
-| textDocument/references          | 19.244 / 22.358     | 19.243 / 20.033     | 19.230 / 21.004     |
-| textDocument/documentHighlight   | 1.646 / 1.978       | 0.406 / 0.583       | 0.362 / 0.554       |
-| textDocument/semanticTokens/full | 3.044 / 3.501       | 3.262 / 4.010       | 0.835 / 0.994       |
-| textDocument/completion          | 257.211 / 369.644   | 256.741 / 324.893   | 264.127 / 348.741   |
-| $/lean/plainGoal                 | 1.088 / 1.283       | 1.207 / 1.471       | 1.243 / 1.358       |
-| ハイライト初回                   | 2.119 / 2.144       | 2.345 / 4.822       | 1.383 / 1.496       |
-| 編集 tail                        | 203.950 / 210.510   | 205.580 / 209.980   | 206.394 / 210.063   |
-| 編集 early                       | 208.865 / 230.173   | 211.746 / 220.111   | 211.521 / 218.417   |
+| Target | Plain Lean | Before | After |
+| --- | --- | --- | --- |
+| Open to analysis complete | 3998.374 / 5230.594 | 4022.346 / 4319.118 | 3807.901 / 4345.892 |
+| textDocument/hover | 1.091 / 1.365 | 1.164 / 1.277 | 1.241 / 1.463 |
+| textDocument/definition | 19.671 / 21.817 | 19.667 / 20.995 | 19.738 / 20.399 |
+| textDocument/references | 19.244 / 22.358 | 19.243 / 20.033 | 19.230 / 21.004 |
+| textDocument/documentHighlight | 1.646 / 1.978 | 0.406 / 0.583 | 0.362 / 0.554 |
+| textDocument/semanticTokens/full | 3.044 / 3.501 | 3.262 / 4.010 | 0.835 / 0.994 |
+| textDocument/completion | 257.211 / 369.644 | 256.741 / 324.893 | 264.127 / 348.741 |
+| $/lean/plainGoal | 1.088 / 1.283 | 1.207 / 1.471 | 1.243 / 1.358 |
+| Highlight, first | 2.119 / 2.144 | 2.345 / 4.822 | 1.383 / 1.496 |
+| Edit tail | 203.950 / 210.510 | 205.580 / 209.980 | 206.394 / 210.063 |
+| Edit early | 208.865 / 230.173 | 211.746 / 220.111 | 211.521 / 218.417 |
 
-### メモリ
+### Memory
 
-単位は MiB。RSS の採用セッションを通した最大値を示す。プロセス別の最大値と、同じ標本内で合算した RSS の最大値を分ける。共有ページを含むため、物理メモリは並列解析の PSS と合わせて判断する。
+Values are in MiB and show the maximum RSS over the accepted sessions. The maximum per process is separate from the maximum of the RSS summed within one sample. RSS includes shared pages, so judge physical memory together with the PSS of the parallel analysis.
 
-| プロセス                                              | 素のLean | 改善前 | 改善後 |
-| ----------------------------------------------------- | -------- | ------ | ------ |
-| host                                                  | 構成外   | 18.3   | 18.2   |
-| setup                                                 | 864.7    | 862.1  | 865.1  |
-| simultaneous_total                                    | 6346.6   | 6418.5 | 6402.6 |
-| watchdog                                              | 1234.9   | 1237.1 | 1241.4 |
-| worker:MeasureTheory/Integral/IntegralEqImproper.lean | 1943.1   | 1971.8 | 1954.0 |
-| worker:Tactic.lean                                    | 1676.3   | 1690.6 | 1687.9 |
-| worker:Topology/Algebra/Module/FiniteDimension.lean   | 1594.6   | 1608.1 | 1611.8 |
+| Process | Plain Lean | Before | After |
+| --- | --- | --- | --- |
+| host | not present | 18.3 | 18.2 |
+| setup | 864.7 | 862.1 | 865.1 |
+| simultaneous_total | 6346.6 | 6418.5 | 6402.6 |
+| watchdog | 1234.9 | 1237.1 | 1241.4 |
+| worker:MeasureTheory/Integral/IntegralEqImproper.lean | 1943.1 | 1971.8 | 1954.0 |
+| worker:Tactic.lean | 1676.3 | 1690.6 | 1687.9 |
+| worker:Topology/Algebra/Module/FiniteDimension.lean | 1594.6 | 1608.1 | 1611.8 |
 
-## .ilean 方式の worker 比較
+## Worker comparison with the .ilean method
 
-この節は `.ilean` から索引を構築する文書索引と semantic tokens の構成を対象とする。補完の現行の結果は「補完」の表を参照する。
+This section covers the document index and semantic tokens configuration that builds its index from `.ilean` files. For current completion results, see the tables in "Completion".
 
-ホストは helios。同じ 3 文書を同時に開き、積分を編集中の文書にする。全 3 文書を保持したまま、背景が解析済みの条件と、有限次元空間と Tactic を再解析する条件を交互に各 10 回測る。hover と補完の初回要求は別に記録する。各構成 5 セッション、各条件 50 標本で、全ての hover と補完の応答本文が一致する。
+The host is helios. The same 3 documents are opened at once, and the integral document is the one being edited. With all 3 documents open, 2 conditions alternate 10 times each: the background is already analyzed, or the finite-dimension and Tactic documents are analyzed again. The first hover and completion requests are recorded separately. Each configuration has 5 sessions and each condition 50 samples, and all hover and completion response bodies match.
 
-| 構成      | 採用 | 負荷で除外した完走 | 開始前の見送り | 中断 |
-| --------- | ---- | ------------------ | -------------- | ---- |
-| 素の Lean | 5    | 3                  | 13             | 0    |
-| Leansail  | 5    | 3                  | 15             | 0    |
+| Configuration | Accepted | Completed but rejected for load | Skipped before start | Interrupted |
+| --- | --- | --- | --- | --- |
+| Plain Lean | 5 | 3 | 13 | 0 |
+| Leansail | 5 | 3 | 15 | 0 |
 
-時間は編集通知から応答・診断通知の受信までの p95 (ms)。PSS の採取を含む同じ条件で比較する。診断通知と `waitForDiagnostics` による解析完了を区別する。後者には診断通知後の snapshot stream の完了待ちも含む。
+Times are the p95 (ms) from the edit notification to receiving the response or diagnostics notification. Both configurations are compared under the same conditions, including PSS sampling. The diagnostics notification is distinguished from the end of analysis reported by `waitForDiagnostics`, which also waits for the snapshot stream to complete after the notification.
 
-| 構成      | 条件           | hover  | 補完    | 診断通知 | 解析完了 |
-| --------- | -------------- | ------ | ------- | -------- | -------- |
-| 素の Lean | 背景は解析済み | 12.806 | 433.951 | 227.757  | 1357.217 |
-| 素の Lean | 背景を再解析中 | 23.363 | 497.745 | 260.367  | 1479.751 |
-| Leansail  | 背景は解析済み | 12.626 | 506.244 | 229.350  | 1413.924 |
-| Leansail  | 背景を再解析中 | 23.706 | 562.340 | 262.257  | 1531.662 |
+| Configuration | Condition | hover | Completion | Diagnostics notification | Analysis complete |
+| --- | --- | --- | --- | --- | --- |
+| Plain Lean | background already analyzed | 12.806 | 433.951 | 227.757 | 1357.217 |
+| Plain Lean | background analyzed again | 23.363 | 497.745 | 260.367 | 1479.751 |
+| Leansail | background already analyzed | 12.626 | 506.244 | 229.350 | 1413.924 |
+| Leansail | background analyzed again | 23.706 | 562.340 | 262.257 | 1531.662 |
 
-背景を再解析した条件では、両構成とも 50 / 50 回で、前景の全要求が終わった後も背景の解析が継続していた。最新版の診断の版とエラーの有無を検査する。
+When the background was analyzed again, its analysis was still running after all foreground requests had finished in 50 of 50 runs for both configurations. The version of the latest diagnostics and the presence of errors are checked.
 
-| 構成      | 3 文書の同時 open 完了 (中央値 / p95 ms) | 合計 PSS 最大 MiB | 解析後の合計 PSS 中央値 MiB |
-| --------- | ---------------------------------------- | ----------------- | --------------------------- |
-| 素の Lean | 12930.113 / 13747.983                    | 3805.3            | 3784.3                      |
-| Leansail  | 12749.309 / 15727.553                    | 3850.9            | 3796.7                      |
+| Configuration | 3 documents opened at once (median / p95 ms) | Peak total PSS MiB | Median total PSS after analysis MiB |
+| --- | --- | --- | --- |
+| Plain Lean | 12930.113 / 13747.983 | 3805.3 | 3784.3 |
+| Leansail | 12749.309 / 15727.553 | 3850.9 | 3796.7 |
 
-プロセス別 PSS の採用セッションを通した最大値は次のとおり。各プロセスの最大値を合算せず、全プロセス合計には同じ標本内の合計の最大値を用いる。
+The maximum PSS per process over the accepted sessions is shown below. The maxima per process are not added up; the total of all processes is the maximum of the total within one sample.
 
-| プロセス                   | 素の Lean (MiB) | Leansail (MiB) |
-| -------------------------- | --------------- | -------------- |
-| Rust host                  | 構成外          | 13.9           |
-| Watchdog                   | 1223.7          | 1228.4         |
-| FileWorker (積分)          | 978.8           | 984.1          |
-| FileWorker (有限次元)      | 826.3           | 836.5          |
-| FileWorker (Tactic)        | 855.2           | 861.8          |
-| Lake などの準備 (単独最大) | 747.2           | 814.8          |
+| Process | Plain Lean (MiB) | Leansail (MiB) |
+| --- | --- | --- |
+| Rust host | not present | 13.9 |
+| Watchdog | 1223.7 | 1228.4 |
+| FileWorker (integral) | 978.8 | 984.1 |
+| FileWorker (finite dimension) | 826.3 | 836.5 |
+| FileWorker (Tactic) | 855.2 | 861.8 |
+| Setup such as Lake (largest single process) | 747.2 | 814.8 |
 
-## worker 管理と索引の判断
+## Decision on worker management and the index
 
-この 3 文書・6 コアの条件では native Watchdog による worker 管理を継続する。Leansail の背景解析による p95 の上乗せは hover 11.1 ms、補完 56.1 ms、診断通知 32.9 ms である。静かな条件でも補完の p95 は 506.2 ms、解析完了は 1413.9 ms を要する。今回の数値では、Rust へ worker の配送・優先・キャンセル・復旧の境界を移す効果を十分に示せない。
+With these 3 documents and 6 cores, the native Watchdog keeps managing the workers. In Leansail, background analysis adds 11.1 ms to the p95 of hover, 56.1 ms to completion and 32.9 ms to the diagnostics notification. Even in the quiet condition, the p95 is 506.2 ms for completion and 1413.9 ms for the end of analysis. These numbers do not show enough benefit from moving the boundary of worker dispatch, priority, cancellation and recovery to Rust.
 
-解析後も合計 PSS 中央値 3796.7 MiB を保持する。各セッションの最大値と解析後の差は 2.6〜56.6 MiB。解析済み worker は文書が open の間、文書と import 環境を保持する。メモリ上限を設ける場合は、解析の同時実行数に加えて、保持する文書の退避・再構築と、その再解析による待ち時間を含む比較を必要条件にする。
+After analysis, a median total PSS of 3796.7 MiB is retained. The difference between the maximum of each session and the value after analysis is 2.6 to 56.6 MiB. A worker that finished analysis keeps the document and its import environment while the document is open. A memory limit would therefore require a comparison that covers evicting and rebuilding retained documents and the wait for analyzing them again, besides the number of concurrent analyses.
 
-この判断の対象は 3 文書を開く 6 コアのホストである。より多い文書、少ない CPU、メモリ制約のある条件は、それぞれの上限での前景 p95 と保持 PSS から判断する。新しい scheduling 規則を host に追加するときは、優先順位・版・上限の規則を Lean で定義し、定理を検査して leanfran で Rust に生成する。
+This decision applies to a 6-core host with 3 open documents. For more documents, fewer CPUs or limited memory, decide from the foreground p95 and the retained PSS under those limits. When a new scheduling rule is added to the host, define its priority, version and limit rules in Lean, check the theorems and generate the Rust code with leanfran.
 
-プロジェクト索引は native Lean の永続領域を読み込み、Watchdog 内の全 worker と、同じ領域を読むセッションで共有する。準備時間・PSS・応答の比較は「起動とプロジェクト索引」の計測値を使う。並列解析の表は `.ilean` 方式の worker 管理の判断に用いる条件である。
+The project index is loaded from the persistent native Lean region and shared by all workers of a Watchdog and by sessions that load the same region. For preparation time, PSS and responses, use the measurements in "Startup and project index". The parallel analysis tables apply to the decision on worker management with the `.ilean` method.
 
-## 文書索引の CPU 費用
+## CPU cost of the document index
 
 ```bash
 nix shell nixpkgs#perf --command nix develop --command python3 tests/mathlib.py \
@@ -715,34 +715,34 @@ nix shell nixpkgs#perf --command perf report \
   -i target/mathlib-profile/leansail-0.perf.data
 ```
 
-`--profile` は native backend の `LEAN_LS_PROFILE` を有効にし、stateless と stateful のハンドラーの経過時間をプロセス別 JSONL に保存する。snapshot の待機と応答の直列化を含む。Watchdog が担当する参照検索、transport、Rust host は perf のプロセスと stack から調べる。
+`--profile` enables `LEAN_LS_PROFILE` in the native backend and saves the elapsed time of stateless and stateful handlers in a JSONL file per process. It includes waiting for snapshots and serializing responses. Look at the processes and stacks in perf for the reference search done by the Watchdog, the transport and the Rust host.
 
-`--perf` は `cpu-clock:u` を 99 Hz で採取し、DWARF の call graph を保存する。記録先は結果 JSON と同じディレクトリ。通常の性能計測は両オプションを省略する。
+`--perf` samples `cpu-clock:u` at 99 Hz and saves DWARF call graphs in the same directory as the result JSON. Ordinary performance measurements omit both options.
 
-大きい積分ファイルの elaboration は、`lake setup-file` が返す JSON を `--setup` に渡し、`lake env lean -Dprofiler=true -Dprofiler.threshold=50` でも調べる。プロファイラーの累積時間は入れ子の処理と並列の実行を含むため、各項目を合算して wall time の割合にはしない。
+The elaboration of the large integral file can also be examined by passing the JSON returned by `lake setup-file` to `--setup` with `lake env lean -Dprofiler=true -Dprofiler.threshold=50`. The cumulative times of the profiler include nested and parallel work, so do not add up the entries as shares of the wall time.
 
-## semantic tokens の再利用
+## Reusing semantic tokens
 
-native Lean の `textDocument/semanticTokens/full` は、完了した文書の応答を worker ごとに 1 件保持する。URI と版を照合し、直列化済みの本文を再利用する。編集時は世代を増やして破棄し、編集前に開始した処理が完了しても旧世代の応答を登録できないようにする。部分応答は上流の処理と refresh の仕組みを利用する。
+In native Lean, `textDocument/semanticTokens/full` keeps one response of a completed document per worker. It compares the URI and version and reuses the serialized body. An edit advances the generation and discards the entry, so a computation that started before the edit cannot register a response of the old generation. Partial responses use the upstream processing and its refresh mechanism.
 
-保持するデータは直列化済みの応答である。解析済みの全 InfoTree と import 環境は引き続き Lean の worker が所有する。キャンセル検査は要求の受付と応答の返却時に実行する。判定とキャッシュは native Lean 内で完結し、Rust host は既存の leanfran で生成した lifecycle、capability、旧応答と障害復旧の規則を使う。
+The retained data is the serialized response. The Lean worker still owns all analyzed InfoTrees and the import environment. Cancellation is checked when a request is accepted and when its response is returned. The decision and the cache stay inside native Lean, and the Rust host uses the existing rules for the lifecycle, capabilities, stale responses and fault recovery generated by leanfran.
 
-`make check` の `tests/semantic_tokens.py` は同じ本文を素の Lean と比較し、同一版の再要求、追加と取り消し、同じ URI と版での再オープン、解析途中から完了後への移行、Unicode を検査する。
+`tests/semantic_tokens.py` in `make check` compares the same contents with plain Lean. It checks repeated requests on one version, adding and undoing text, reopening with the same URI and version, the transition from partial analysis to completion, and Unicode.
 
-## ハイライトの索引構築
+## Building the highlight index
 
-ハイライトの索引は、参照が属する module の名前を import の配列から直接取得する。上流の `getModuleContainingDecl?` は参照ごとに `allImportedModuleNames` を呼び、この関数は全 import の配列を `map` する。直接の添字による取得は、この中間配列の確保と走査を省く。
+The highlight index takes the name of the module that a reference belongs to directly from the import array. The upstream `getModuleContainingDecl?` calls `allImportedModuleNames` for every reference, and that function maps over the array of all imports. The direct index lookup avoids allocating and scanning this intermediate array.
 
-`native/Main.lean` の 4 件の定理は、module 名の取得、各 Info の識別子、参照の収集、重複をまとめた索引が、それぞれ上流の処理と等しいことを検査する。既存の文書版ごとの索引再利用と組み合わせ、初回と編集後のハイライトを処理する。FileWorker の背景の索引通知は上流の実装を使う。
+The 4 theorems in `native/LeansailHighlight.lean` check that looking up the module name, the identifiers of each Info, the collection of references and the index with duplicates combined each equal the upstream processing. Together with reusing the index per document version, this handles the first highlight and highlights after edits. The background index notifications of the FileWorker use the upstream implementation.
 
-## 結果の集計
+## Summarizing results
 
 ```bash
 nix develop --command python3 tests/mathlib_report.py \
-  --series 素のLean upstream target/mathlib-remeasure.json \
-  --series 改善前 before target/mathlib-remeasure.json \
-  --series 改善後 leansail target/mathlib-remeasure.json \
+  --series upstream upstream target/mathlib-remeasure.json \
+  --series before before target/mathlib-remeasure.json \
+  --series after leansail target/mathlib-remeasure.json \
   --output target/mathlib-summary.json
 ```
 
-`--allow-incomplete` は採用できた回だけを集計し、採用 0 件の構成を「未計測」と表示する。応答の一致の検査対象も、採用した構成の名前とともに JSON に保存する。標本と集計は [mathlib-results.json](mathlib-results.json) を参照する。
+`--allow-incomplete` summarizes only the accepted runs and shows a configuration without any as "not measured". The JSON also saves the names of the configurations whose responses were compared. The samples and the summary are in [mathlib-results.json](mathlib-results.json).

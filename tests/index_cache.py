@@ -26,19 +26,88 @@ def pid1_prefix():
     return prefix if probe.returncode == 0 else None
 
 
+def generation_limits(executable, directory):
+    """Commits keep the newest generations of one working directory only."""
+    cache_root = directory / "generations"
+    source = directory / "Generation.ilean"
+    projects = [directory / name for name in ["first", "second"]]
+    for project in projects:
+        project.mkdir()
+
+    def commit(contents, project, limit=None):
+        source.write_text(contents)
+        env = dict(os.environ, LEANSAIL_INDEX_CACHE_DIR=str(cache_root))
+        env.pop("LEANSAIL_INDEX_CACHE_GENERATIONS", None)
+        if limit is not None:
+            env["LEANSAIL_INDEX_CACHE_GENERATIONS"] = limit
+        manifest = {
+            "files": [str(source)],
+            "toolchain": "test version",
+            "backend": str(executable),
+            "source_path": None,
+            "search_path": [],
+        }
+
+        def run(*args, stdin=""):
+            return subprocess.run(
+                [str(executable), "index-cache", *args],
+                input=stdin,
+                capture_output=True,
+                text=True,
+                check=True,
+                env=env,
+                cwd=project,
+            )
+
+        temporary = json.loads(run("--prepare-temp").stdout)["temporary"]
+        Path(temporary).write_text(contents)
+        result = run("--commit", "--payload", temporary, stdin=json.dumps(manifest))
+        return Path(json.loads(result.stdout)["path"]).parent, result.stderr
+
+    def remaining():
+        return {path for path in cache_root.iterdir() if path.is_dir()}
+
+    other, _ = commit("other project", projects[1])
+    unknown = cache_root / ("0" * 64)
+    unknown.mkdir(mode=0o700)
+    (unknown / "metadata.json").write_text(json.dumps({"key": unknown.name}))
+    os.chmod(unknown / "metadata.json", 0o600)
+    kept = {other, unknown}
+
+    saved = [commit(f"generation {n}", projects[0])[0] for n in range(4)]
+    assert remaining() == kept | set(saved[1:])
+
+    # Saving an old generation again makes it the newest one.
+    assert commit("generation 1", projects[0])[0] == saved[1]
+    newest, _ = commit("generation 4", projects[0])
+    assert remaining() == kept | {saved[1], saved[3], newest}
+
+    # An invalid limit falls back to the default with a warning.
+    _, stderr = commit("generation 4", projects[0], limit="0")
+    assert "LEANSAIL_INDEX_CACHE_GENERATIONS" in stderr, stderr
+    assert remaining() == kept | {saved[1], saved[3], newest}
+
+    # A generation with an unexpected file is reported and does not fail the save.
+    (saved[3] / "notes.txt").write_text("keep")
+    last, stderr = commit("generation 5", projects[0], limit="1")
+    assert "failed to remove index cache generation" in stderr, stderr
+    assert remaining() == kept | {saved[3], last}
+    assert [path.name for path in saved[3].iterdir()] == ["notes.txt"]
+
+
 def main():
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as temporary:
         directory = Path(temporary)
         source = directory / "Fixture.ilean"
-        source.write_text("索引の入力")
+        source.write_text("index input")
         executable = ROOT / "target/debug/leansail"
         cache_root = directory / "cache"
         manifest = {
             "files": [str(source)],
-            "toolchain": "検査用の版",
+            "toolchain": "test version",
             "backend": str(executable),
             "source_path": str(directory),
-            "search_path": ["先に探す場所", "後に探す場所"],
+            "search_path": ["searched first", "searched second"],
         }
 
         def base_env(**extra):
@@ -209,17 +278,17 @@ def main():
 
         # Content hash, metadata fields, and corruption checks.
         original_stat = source.stat()
-        source.write_text("同長の変更")
+        source.write_text("same length")
         os.utime(source, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
         assert not inspect()["valid"]
-        source.write_text("索引の入力")
+        source.write_text("index input")
         assert inspect()["valid"]
         metadata = payload.with_name("metadata.json")
         original = metadata.read_text()
         for key, value in [
             ("version", 2),
-            ("toolchain", "別の版"),
-            ("key", "別のハッシュ"),
+            ("toolchain", "other version"),
+            ("key", "other hash"),
         ]:
             data = json.loads(original)
             data[key] = value
@@ -253,7 +322,11 @@ def main():
             assert Path(out["path"]).is_relative_to(
                 fake_home / ".cache/leansail/index"
             ), out
-    print("索引キャッシュの内容、版、toolchain、破損、権限、親 PID の検査に成功")
+
+        generation_limits(executable, directory)
+    print(
+        "Index cache contents, version, toolchain, corruption, permissions, parent PID and generation limits passed"
+    )
 
 
 if __name__ == "__main__":

@@ -7,9 +7,18 @@ build:
 	$(MAKE) -C native build
 	cargo build
 
+# leanfran writes the Rust cache and a Lean workspace; lean/ keeps the committed copy
+# of its modules for the proof checks and the audit.
+.PHONY: sync
+sync:
+	leanfran --lang rust sync
+	rm -rf lean/LeanRustGen/Embed
+	cp -R .leanfran/rust/workspace/LeanRustGen/Embed lean/LeanRustGen/Embed
+
 .PHONY: check
 check: build
-	git diff --exit-code -- lean .leanfran/rust/cache
+	$(MAKE) sync
+	git diff --exit-code -- lean .leanfran/rust/cache leanfran.manifest.json
 	test -z "$$(git ls-files --others --exclude-standard -- lean .leanfran/rust/cache)"
 	nix fmt -- --ci
 	ruff check tests
@@ -62,6 +71,7 @@ test-rust:
 test-reports:
 	python3 tests/mathlib_upstream_report_test.py
 	python3 tests/bench_mathlib_upstream_test.py
+	python3 tests/audit_table_test.py
 
 test-index_cache:
 	timeout 120s python3 tests/index_cache.py
@@ -98,7 +108,7 @@ test-editors:
 
 .PHONY: audit
 audit:
-	lake -d audit build --wfail
+	python3 tests/audit_table.py
 
 .PHONY: check-acceptance
 check-acceptance: build

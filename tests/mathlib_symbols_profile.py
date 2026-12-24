@@ -69,7 +69,7 @@ def profile_watchdog(text, baseline):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="workspace/symbol の段階計測用 backend を作る"
+        description="Build a backend that measures workspace/symbol stages"
     )
     parser.add_argument("--toolchain", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)

@@ -156,7 +156,7 @@ def build(prefix, output, revision=None, profile=False):
             main,
             "  if let some profilePath ← IO.getEnv",
             """  if let some original ← lookupLspRequestHandler "textDocument/completion" then
-    requestHandlers.modify (·.insert "textDocument/completion" { original with handle := profiledCompletion })
+    requestHandlers.modify (fun handlers => handlers.insert "textDocument/completion" { original with handle := profiledCompletion })
   if let some profilePath ← IO.getEnv""",
         )
         (output / "Main.lean").write_text(main)
@@ -237,7 +237,7 @@ def profiledResolve (params : Json) : RequestM (RequestTask SerializedLspRespons
             main,
             "  if let some profilePath ← IO.getEnv",
             """  if let some original ← lookupLspRequestHandler "completionItem/resolve" then
-    requestHandlers.modify (·.insert "completionItem/resolve" { original with handle := profiledResolve })
+    requestHandlers.modify (fun handlers => handlers.insert "completionItem/resolve" { original with handle := profiledResolve })
   if let some profilePath ← IO.getEnv""",
         )
         (output / "Main.lean").write_text(main)
@@ -257,7 +257,9 @@ def profiledResolve (params : Json) : RequestM (RequestTask SerializedLspRespons
 
 
 def main():
-    parser = argparse.ArgumentParser(description="補完の段階別計測用 backend を作る")
+    parser = argparse.ArgumentParser(
+        description="Build a backend that measures completion stages"
+    )
     parser.add_argument("--toolchain", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--revision")

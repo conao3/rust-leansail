@@ -56,7 +56,7 @@ def wire_results(path, exit_status):
                 changes += 1
                 version = message["params"]["textDocument"]["version"]
             elif method == "exit":
-                assert shutdown, "shutdown 応答より先に exit を送っています"
+                assert shutdown, "exit was sent before the shutdown response"
                 exit_seen = True
         if "receive" in entry:
             message = entry["receive"]
@@ -110,7 +110,7 @@ def wire_results(path, exit_status):
         assert transcript[-1] == {"exit_code": 0}, transcript[-5:]
     else:
         assert exit_status == 9, exit_status
-    assert diagnostics, "最新版の診断を受信できません"
+    assert diagnostics, "no diagnostics arrived for the latest version"
     assert len(snapshots) == 4, snapshots
     results["diagnostics"] = snapshots
     return results, {"opens": opened, "closes": closed, "changes": changes}
@@ -184,8 +184,8 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     summary = {}
     for name, params in [
-        ("省略", {}),
-        ("空オブジェクト", {"params": {}}),
+        ("omitted", {}),
+        ("empty object", {"params": {}}),
         ("null", {"params": None}),
     ]:
         with Client([str(ROOT / "tests/command"), "--server"]) as client:
@@ -206,16 +206,16 @@ def main():
         assert upstream["wire"] == leansail["wire"], (upstream, leansail)
         summary[editor] = {
             "version": leansail["editor"]["version"],
-            "operations": dict.fromkeys(OPERATIONS, "一致"),
+            "operations": dict.fromkeys(OPERATIONS, "match"),
             "lifecycle": leansail["lifecycle"],
             "exit_status": {"upstream": upstream_exit, "leansail": leansail_exit},
         }
         if upstream_exit != leansail_exit:
             summary[editor]["operations"]["shutdown_exit"] = (
-                "上流は強制終了、Leansail は正常終了"
+                "upstream is killed, Leansail exits normally"
             )
         print(
-            f"{editor}: {len(OPERATIONS)} 操作の検証に成功（終了結果は summary.json）",
+            f"{editor}: {len(OPERATIONS)} operations passed (exit results are in summary.json)",
             flush=True,
         )
     (output / "summary.json").write_text(

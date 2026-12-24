@@ -27,9 +27,9 @@ def digest(value):
 
 def upstream_session(args, label, command, repetition):
     if label not in ["upstream", "leansail"]:
-        raise ValueError("本家と現行 Leansail の 2 構成を指定してください")
+        raise ValueError("specify both upstream and the current Leansail")
     if not args.require_cache_hit or args.index_cache_dir is None:
-        raise ValueError("--require-cache-hit と --index-cache-dir が必要です")
+        raise ValueError("--require-cache-hit and --index-cache-dir are required")
     prefix = args.output.parent / f"{args.output.stem}-{label}-{repetition}"
     for path in prefix.parent.glob(prefix.name + ".*.jsonl"):
         path.unlink()
@@ -72,7 +72,7 @@ def upstream_session(args, label, command, repetition):
     def finish(request_id):
         reply = client.response(request_id, timeout=args.timeout)
         if "error" in reply:
-            raise RuntimeError(f"要求が失敗しました: {reply}")
+            raise RuntimeError(f"request failed: {reply}")
         return reply.get("result")
 
     def request(method, params):
@@ -139,7 +139,7 @@ def upstream_session(args, label, command, repetition):
                     "requests": {},
                 }
             )
-            print(f"{label} {repetition}: {relative} の解析完了", flush=True)
+            print(f"{label} {repetition}: {relative} analyzed", flush=True)
         _, index_wait = request("$/lean/waitForILeans", {})
         result["index_ready_ms"] = (time.monotonic_ns() - started) / 1e6
         result["remaining_index_wait_ms"] = index_wait["ms"]
@@ -197,7 +197,7 @@ def upstream_session(args, label, command, repetition):
                     assert resolved, relative
                     entry["completion_resolved_sha256"] = digest(resolved)
                     responses[relative]["completionItem/resolve"] = resolved
-            print(f"{label} {repetition}: {relative} の要求計測完了", flush=True)
+            print(f"{label} {repetition}: {relative} requests measured", flush=True)
         if documents:
             result["memory"]["three_documents_warm"] = snapshot(client.process.pid)
         request("shutdown", None)
@@ -235,7 +235,7 @@ def upstream_session(args, label, command, repetition):
         (e["detail"] for e in result["events"] if e["event"] == "index_done"), None
     )
     if label == "leansail" and result["index_source"] != "cache":
-        raise RuntimeError("Leansail の永続索引の cache hit を確認してください")
+        raise RuntimeError("Leansail did not hit the persistent index cache")
     result["accepted"] = (
         result["resources"]["outside_cpu_cores"] <= args.max_outside_cores
     )

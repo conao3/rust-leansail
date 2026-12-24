@@ -4,7 +4,7 @@ local resume
 local function wait(predicate)
 	local deadline = vim.uv.now() + 30000
 	while not predicate() do
-		assert(vim.uv.now() < deadline, "エディタの応答待ちが期限を超えました")
+		assert(vim.uv.now() < deadline, "timed out waiting for the editor")
 		vim.defer_fn(resume, 10)
 		coroutine.yield()
 	end
@@ -52,7 +52,7 @@ local function run()
 	end)
 	results.diagnostics = errors()
 	vim.diagnostic.setloclist()
-	assert(#vim.fn.getloclist(0) >= 2, "診断一覧を表示できません")
+	assert(#vim.fn.getloclist(0) >= 2, "the diagnostics list is not visible")
 	vim.cmd.lclose()
 	vim.api.nvim_win_set_cursor(0, { 2, 9 })
 	vim.lsp.buf.hover()
@@ -100,7 +100,7 @@ local function run()
 	})
 	assert(goal.rendered:find("n = n", 1, true), vim.inspect(goal))
 	local goal_buffer, goal_window = vim.lsp.util.open_floating_preview(vim.split(goal.rendered, "\n"), "markdown", {})
-	assert(vim.api.nvim_win_is_valid(goal_window), "ゴールを表示できません")
+	assert(vim.api.nvim_win_is_valid(goal_window), "the goal is not visible")
 	assert(table.concat(vim.api.nvim_buf_get_lines(goal_buffer, 0, -1, false), "\n"):find("n = n", 1, true))
 	vim.api.nvim_win_close(goal_window, true)
 	results.goal = goal

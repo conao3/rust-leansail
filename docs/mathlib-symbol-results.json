@@ -22,7 +22,7 @@
         "preflight_skips": 1,
         "interrupted": 0
       },
-      "status": "計測済み",
+      "status": "measured",
       "index_sources": {
         "cache": 5
       },
@@ -665,7 +665,7 @@
         "preflight_skips": 0,
         "interrupted": 0
       },
-      "status": "計測済み",
+      "status": "measured",
       "index_sources": {
         "cache": 5
       },
@@ -1304,9 +1304,9 @@
         "preflight_skips": 1,
         "interrupted": 0
       },
-      "status": "計測済み",
+      "status": "measured",
       "index_sources": {
-        "上流": 5
+        "upstream": 5
       },
       "stages": {
         "client_initialized": {
@@ -5032,7 +5032,7 @@
   "profiles": {
     "before": {
       "backend_sha256": "4695797224b2471d47952a712e426c4a8992a6199cc608752582d6384f996d3c",
-      "status": "計測済み",
+      "status": "measured",
       "attempts": [
         {
           "repetition": 0,
@@ -6126,7 +6126,7 @@
     },
     "after": {
       "backend_sha256": "e85ca18db0a71f0f326ef1ebc084bf34d9f34301626803f3dae1abaf9dd74af5",
-      "status": "計測済み",
+      "status": "measured",
       "attempts": [
         {
           "repetition": 0,

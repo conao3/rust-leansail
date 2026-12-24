@@ -7,15 +7,15 @@ from mathlib_completion_report import counts
 from mathlib_upstream import digest
 
 METRICS = [
-    ("ハイライト初回", "textDocument/documentHighlight", "first"),
-    ("ハイライト反復", "textDocument/documentHighlight", "repeated"),
-    ("semantic tokens 反復", "textDocument/semanticTokens/full", "repeated"),
-    ("補完反復", "textDocument/completion", "repeated"),
-    ("workspace/symbol 反復", "workspace/symbol", "repeated"),
-    ("参照反復", "textDocument/references", "repeated"),
-    ("定義反復", "textDocument/definition", "repeated"),
-    ("hover 反復", "textDocument/hover", "repeated"),
-    ("plainGoal 反復", "$/lean/plainGoal", "repeated"),
+    ("Highlight, first", "textDocument/documentHighlight", "first"),
+    ("Highlight, repeated", "textDocument/documentHighlight", "repeated"),
+    ("Semantic tokens, repeated", "textDocument/semanticTokens/full", "repeated"),
+    ("Completion, repeated", "textDocument/completion", "repeated"),
+    ("workspace/symbol, repeated", "workspace/symbol", "repeated"),
+    ("References, repeated", "textDocument/references", "repeated"),
+    ("Definition, repeated", "textDocument/definition", "repeated"),
+    ("hover, repeated", "textDocument/hover", "repeated"),
+    ("plainGoal, repeated", "$/lean/plainGoal", "repeated"),
 ]
 
 
@@ -42,7 +42,9 @@ def comparison(upstream, leansail, unit="ms"):
 
 def diagnostic_order(hashes, bodies):
     representatives = {digest(body): body for body in bodies}
-    assert set(hashes) <= representatives.keys(), "診断本文の代表値を追加してください"
+    assert set(hashes) <= representatives.keys(), (
+        "add a representative body for every diagnostics hash"
+    )
     normalized = {
         digest(
             sorted(
@@ -52,9 +54,9 @@ def diagnostic_order(hashes, bodies):
         )
         for value in hashes
     }
-    assert len(normalized) == 1, "診断通知の内容が一致しません"
+    assert len(normalized) == 1, "diagnostic notifications differ"
     return {
-        "comparison": "診断配列の順序を正規化",
+        "comparison": "diagnostic array order normalized",
         "sha256": next(iter(normalized)),
         "observed_sha256": sorted(hashes),
         "representative_bodies": {value: representatives[value] for value in hashes},
@@ -75,7 +77,7 @@ def diagnostics(source, reference, summary):
         hashes = set().union(*labels.values())
         if len(hashes) == 1:
             result[relative] = {
-                "comparison": "配列の順序も一致",
+                "comparison": "array order also matches",
                 "sha256": next(iter(hashes)),
             }
         else:
@@ -188,8 +190,8 @@ def summarize(source, index, prime):
             files[relative][title] = comparison(**values)
     session_metrics = {}
     for title, key in [
-        ("起動から最初の非空診断", "startup_first_diagnostic_ms"),
-        ("起動からプロジェクト索引準備", "index_ready_ms"),
+        ("Startup to first non-empty diagnostics", "startup_first_diagnostic_ms"),
+        ("Startup to project index ready", "index_ready_ms"),
     ]:
         session_metrics[title] = comparison(
             **{
@@ -206,8 +208,8 @@ def summarize(source, index, prime):
             }
         )
     for title, key in [
-        ("3 文書解析直後の全 PSS", "three_documents_parsed"),
-        ("3 文書要求実行後の全 PSS", "three_documents_warm"),
+        ("Total PSS right after analyzing 3 documents", "three_documents_parsed"),
+        ("Total PSS after requests on 3 documents", "three_documents_warm"),
     ]:
         values = {}
         for label, ss in selected.items():
@@ -241,7 +243,7 @@ def summarize(source, index, prime):
 
 def table(metrics):
     lines = [
-        "| 項目 | 本家 中央値 / p95 | Leansail 中央値 / p95 | 倍率 中央値 / p95 |",
+        "| Item | Upstream median / p95 | Leansail median / p95 | Ratio median / p95 |",
         "| --- | ---: | ---: | ---: |",
     ]
     for title, metric in metrics.items():
@@ -258,16 +260,21 @@ def markdown(summary):
     lines = []
     for relative, metrics in summary["files"].items():
         lines += [f"### {Path(relative).name}", "", table(metrics), ""]
-    lines += ["### 起動と 3 文書の PSS", "", table(summary["session_metrics"]), ""]
     lines += [
-        "| 計測 | 構成 | 採用 | 負荷除外 | 開始前の見送り | 中断 |",
+        "### Startup and PSS of 3 documents",
+        "",
+        table(summary["session_metrics"]),
+        "",
+    ]
+    lines += [
+        "| Measurement | Configuration | Accepted | Rejected for load | Skipped before start | Interrupted |",
         "| --- | --- | ---: | ---: | ---: | ---: |",
     ]
     for label, scenarios in summary["counts"].items():
         for scenario, values in scenarios.items():
             lines.append(
-                f"| {'3 文書' if scenario == 'documents' else '索引のみ'} | "
-                f"{'本家' if label == 'upstream' else 'Leansail'} | "
+                f"| {'3 documents' if scenario == 'documents' else 'index only'} | "
+                f"{'Upstream' if label == 'upstream' else 'Leansail'} | "
                 f"{values['accepted']} | {values['rejected']} | "
                 f"{values['preflight_skips']} | {values['interrupted']} |"
             )
@@ -278,19 +285,23 @@ def chart(summary, output):
     import matplotlib
 
     matplotlib.use("Agg")
-    from matplotlib import font_manager
     from matplotlib import pyplot as plt
 
-    if not any(f.name == "Harano Aji Gothic" for f in font_manager.fontManager.ttflist):
-        raise RuntimeError("グラフの日本語表示には Harano Aji Gothic が必要です")
-    plt.rcParams.update({"font.family": "Harano Aji Gothic", "svg.fonttype": "path"})
+    # DejaVu Sans ships with matplotlib, and a fixed salt keeps element IDs stable.
+    plt.rcParams.update(
+        {
+            "font.family": "DejaVu Sans",
+            "svg.fonttype": "path",
+            "svg.hashsalt": "leansail",
+        }
+    )
     figure, axes = plt.subplots(1, 3, figsize=(17, 6), sharex=True)
     for axis, (relative, metrics) in zip(axes, summary["files"].items(), strict=True):
         names = list(metrics)
         y = list(range(len(names)))
         for key, marker, color, title in [
-            ("ratio_median", "o", "#176b63", "中央値の比"),
-            ("ratio_p95", "x", "#a65321", "p95 の比"),
+            ("ratio_median", "o", "#176b63", "median ratio"),
+            ("ratio_p95", "x", "#a65321", "p95 ratio"),
         ]:
             values = [m[key] for m in metrics.values()]
             axis.scatter(values, y, marker=marker, color=color, label=title, zorder=3)
@@ -299,7 +310,7 @@ def chart(summary, output):
         axis.set_yticks(y, names)
         axis.invert_yaxis()
         axis.set_title(Path(relative).name)
-        axis.set_xlabel("本家 / Leansail（対数軸、1 より大きいと短縮）")
+        axis.set_xlabel("Upstream / Leansail (log scale, above 1 is faster)")
         axis.grid(axis="x", alpha=0.2)
     figure.legend(
         *axes[0].get_legend_handles_labels(),
@@ -307,15 +318,17 @@ def chart(summary, output):
         bbox_to_anchor=(0.5, 0.94),
         ncols=2,
     )
-    figure.suptitle("公式 Lean 4.35.0 と Leansail：解析・索引準備後の要求")
+    figure.suptitle(
+        "Official Lean 4.35.0 and Leansail: requests after analysis and index preparation"
+    )
     figure.text(
         0.5,
         0.015,
         "helios / Mathlib v4.35.0 / "
-        f"各 {summary['counts']['upstream']['documents']['accepted']} セッション / "
-        f"初回 {summary['files'][FILES[0]]['ハイライト初回']['upstream']['samples']} 標本・"
-        f"反復 {summary['files'][FILES[0]]['ハイライト反復']['upstream']['samples']} 標本 / "
-        "外部 CPU 上限 0.75 cores",
+        f"{summary['counts']['upstream']['documents']['accepted']} sessions each / "
+        f"{summary['files'][FILES[0]]['Highlight, first']['upstream']['samples']} first and "
+        f"{summary['files'][FILES[0]]['Highlight, repeated']['upstream']['samples']} repeated samples / "
+        "external CPU limit 0.75 cores",
         ha="center",
         fontsize=10,
     )
@@ -325,7 +338,9 @@ def chart(summary, output):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="本家との同一回の比較を集計する")
+    parser = argparse.ArgumentParser(
+        description="Summarize a paired comparison with upstream"
+    )
     parser.add_argument("source", type=Path)
     parser.add_argument("--prime", type=Path, required=True)
     parser.add_argument("--index", type=Path, required=True)
@@ -356,7 +371,7 @@ def main():
         ),
     ]:
         serialized = serialized.replace(path, replacement)
-    assert str(Path.home()) not in serialized, "個人のパスを正規化してください"
+    assert str(Path.home()) not in serialized, "normalize personal paths"
     args.output.write_text(serialized + "\n")
     args.markdown.write_text(markdown(summary))
     chart(summary, args.chart)

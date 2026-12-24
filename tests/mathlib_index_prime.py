@@ -10,7 +10,7 @@ from mathlib_trace import build_backend
 
 def prime_session(args, label, command, repetition):
     if label != "leansail" or args.index_cache_dir is None:
-        raise ValueError("--server leansail と --index-cache-dir が必要です")
+        raise ValueError("--server leansail and --index-cache-dir are required")
     prefix = args.output.parent / f"{args.output.stem}-{repetition}"
     for path in prefix.parent.glob(prefix.name + ".*.jsonl"):
         path.unlink()
@@ -55,7 +55,7 @@ def prime_session(args, label, command, repetition):
                 break
             client.drain(0.2)
         else:
-            raise TimeoutError("索引の保存完了を待つ時間が上限を超えました")
+            raise TimeoutError("timed out waiting for the index to be saved")
         result["cache_ready_ms"] = (time.monotonic_ns() - started) / 1e6
         client.request("shutdown")
         client.notify("exit")

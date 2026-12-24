@@ -67,9 +67,9 @@ def profile(source, label):
                     }
                 )
     return {
-        "status": "計測済み"
+        "status": "measured"
         if sum(s["accepted"] for s in sessions) >= source["repetitions"]
-        else "未計測",
+        else "not measured",
         "attempts": [
             {
                 "repetition": s["repetition"],
@@ -95,7 +95,7 @@ def profile(source, label):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="workspace/symbol の比較・段階計測を集計する"
+        description="Summarize workspace/symbol comparisons and staged measurements"
     )
     parser.add_argument("measurement", type=Path)
     parser.add_argument("--profile", type=Path)

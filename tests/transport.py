@@ -260,6 +260,84 @@ def cli_help_spawn_hint_and_trace_resilience():
             assert b"disabling trace" in stderr, stderr
 
 
+def serve_doctor_and_backend_discovery():
+    host = Path("target/debug/leansail").resolve()
+    env = {k: v for k, v in os.environ.items() if k != "LEANSAIL_BACKEND"}
+
+    def run(executable, *args, **options):
+        return subprocess.run(
+            [str(executable), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+            **options,
+        )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        for name in ["empty", "bin", "project"]:
+            (root / name).mkdir()
+        toolchain = root / "project/lean-toolchain"
+        toolchain.write_text("leanprover/lean4:v4.35.0\n")
+        script = f"#!{sys.executable}\nprint('Leansail backend (Lean 4.35.0)')\n"
+        for path in [root / "empty/leansail-backend", root / "bin/leansail-backend"]:
+            path.write_text(script)
+            path.chmod(0o755)
+        sibling_host = root / "bin/leansail"
+        sibling_host.write_bytes(host.read_bytes())
+        sibling_host.chmod(0o755)
+        lone_host = root / "project/leansail"
+        lone_host.write_bytes(host.read_bytes())
+        lone_host.chmod(0o755)
+        options = {
+            "cwd": root / "project",
+            "env": env | {"PATH": "", "LEANSAIL_INDEX_CACHE_DIR": str(root / "cache")},
+        }
+
+        missing = run(lone_host, "serve", **options)
+        assert missing.returncode == 255, missing
+        assert "backend not found" in missing.stderr, missing
+        failed = run(lone_host, "doctor", **options)
+        assert failed.returncode == 1 and "[error] backend" in failed.stdout, failed
+
+        beside = run(sibling_host, "doctor", **options)
+        assert beside.returncode == 0, beside
+        assert "(next to leansail)" in beside.stdout, beside
+        assert "created on first use" in beside.stdout, beside
+        assert not (root / "cache").exists()
+
+        options["env"] |= {"PATH": str(root / "empty")}
+        on_path = run(lone_host, "doctor", **options)
+        assert on_path.returncode == 0 and "(PATH)" in on_path.stdout, on_path
+
+        toolchain.write_text("leanprover/lean4:v4.34.0\n")
+        other_version = run(lone_host, "doctor", **options)
+        assert other_version.returncode == 1, other_version
+        assert "[error] project toolchain" in other_version.stdout, other_version
+
+        # The short command serves LSP and warns once about the other toolchain.
+        with subprocess.Popen(
+            [str(host), "serve", "--backend", str(Path(__file__).resolve())],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=dict(os.environ, LEANSAIL_TEST_TRANSPORT="ok"),
+        ) as process:
+            root_uri = (root / "project").as_uri()
+            send(process.stdin, id=1, method="initialize", params={"rootUri": root_uri})
+            assert receive(process.stdout)["id"] == 1
+            warning = receive(process.stdout)
+            assert warning["method"] == "window/showMessage", warning
+            assert warning["params"]["type"] == 2, warning
+            assert "v4.34.0" in warning["params"]["message"], warning
+            send(process.stdin, method="initialized")
+            send(process.stdin, id="shutdown", method="shutdown")
+            assert receive(process.stdout)["id"] == "shutdown"
+            send(process.stdin, method="exit")
+            stdout, stderr = process.communicate(timeout=3)
+            assert process.returncode == 0 and stdout == b"", stderr
+
+
 def forced_shutdown(case):
     with launch(case) as process:
         send(process.stdin, id=1, method="initialize")
@@ -338,9 +416,9 @@ def write_queue_backpressure_disconnects():
             params={"textDocument": {"uri": "file:///a.lean"}},
         )
         chunk = frame(
-            b'{"jsonrpc":"2.0","method":"$/noop","params":"'
+            b'{"jsonrpc":"2.0","method":"$/noop","params":{"pad":"'
             + (b"x" * (33 * 1024 * 1024))
-            + b'"}'
+            + b'"}}'
         )
         try:
             for _ in range(12):
@@ -374,6 +452,7 @@ def main():
     process_group_cleaned_on_leader_exit()
     write_queue_backpressure_disconnects()
     cli_help_spawn_hint_and_trace_resilience()
+    serve_doctor_and_backend_discovery()
     print("LSP framing, malformed messages, and forced shutdown passed")
 
 

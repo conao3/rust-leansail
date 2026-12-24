@@ -9,7 +9,8 @@ objects and the leanfran runtime separate; communicate through LSP frames.
   additional languages.
 - Run `nix develop --command make check` and `nix build` before committing.
 - Run `nix fmt` before reviewing the staged diff.
-- Commit `lean/` and `.leanfran/rust/cache/` whenever embedded Lean changes.
+- Run `nix develop --command make sync` whenever embedded Lean changes, and commit `lean/`,
+  `.leanfran/rust/cache/` and `leanfran.manifest.json`.
 - Use lsp-touchstone as a development dependency to validate real sessions;
   record remaining conformance findings honestly.
 - Keep worker isolation and the complete upstream Lean protocol as design goals.
@@ -34,6 +35,16 @@ The lifecycle theorems describe legal protocol progress and rejection:
 - `stopping_iff_shutdown`: shutdown starts exactly from a running session.
 - `stopped_iff_shutdown_success`: a session stops exactly when pending shutdown succeeds.
 - `exited_iff_exit`: only an exit event enters the exited phase.
+- `repeated_initialize_is_invalid`: a rejected initialize request is an invalid request in every phase.
+- `not_initialized_iff_early_request`: the server-not-initialized error is used exactly for
+  other requests before the client completes initialization.
+- `notifications_require_running`: ordinary notifications are accepted exactly while running.
+- `client_responses_require_active_session`: client responses are accepted exactly while
+  running, stopping or stopped.
+- `initialize_response_completes_initialization`: a response to initialize leads to ready on
+  success and to a fresh session on failure.
+- `shutdown_response_completes_shutdown`: a response to shutdown leads to stopped on success
+  and back to running on failure.
 
 The capability theorems protect the client's declared support:
 
@@ -62,6 +73,9 @@ The recovery theorems protect pending requests and worker restarts:
 - `idle_fatal_marks_crashed`: a fatal progress notification with no current-version pending request marks the worker crashed.
 - `pending_fatal_restarts_now`: a fatal progress notification with a current-version pending request triggers an immediate restart.
 - `restart_now_requires_match_and_pending`: immediate restart on fatal progress requires both a matching version and an in-flight request.
+- `recorded_iff_valid_update`: a document version is recorded exactly for an open or a non-empty
+  change with a valid version.
+- `forgotten_iff_closed`: a document is forgotten exactly when it is closed.
 
 The cache theorems protect the stored index identity:
 
@@ -73,30 +87,36 @@ The cache theorems protect the stored index identity:
 
 ## Generation and verification
 
-`cargo build` in the dev shell generates `lean/LeanRustGen/Embed/leansail/` and
-`.leanfran/rust/cache/` from the embedded Lean blocks. Commit these generated files
-with their source. The source-path hash identifies each generated module.
+`nix develop --command make sync` generates `lean/LeanRustGen/Embed/leansail/`,
+`.leanfran/rust/cache/` and `leanfran.manifest.json` from the embedded Lean blocks.
+Commit these generated files with their source; `cargo build` fails while they are out of date. The source-path hash identifies each generated module.
 
 `audit/` is a separate Lake package using Lean 4.35.0 and lean-leanassay at
 `da091b2d76c449ecb2894de1e7f9650c5a2edb0f`. Each embedded block has its own
-audit module because the blocks share `namespace model`. Its targets are `transition`, `refreshCapability`,
+audit module because the blocks share `namespace model`. Its targets are `transition`, `requestError`,
+`notificationAccepted`, `clientResponseAccepted`, `responseEvent`, `refreshCapability`,
 `registrationAllowed`, `decide`, `restartWorker`, `responseDecision`,
-`fatalDecision` and `cacheValid`.
+`fatalDecision`, `documentAction` and `cacheValid`.
 A generated function called by Rust gets a useful theorem and an `#assay` command
 in the same change.
-All eight generated functions called by Rust are included. The audit covers
-425 mutants: 390 refuted, 0 holes, 0 untested, 0 equivalent, 0 timed out and
-35 rejected during typechecking.
+All 13 generated functions called by Rust are included. The audit covers
+477 mutants: 439 refuted, 0 holes, 0 untested, 0 equivalent, 0 timed out and
+38 rejected during typechecking.
 
 | Function | Mutants | Refuted | Equivalent | Rejected during typechecking |
 | --- | ---: | ---: | ---: | ---: |
 | `transition` | 338 | 303 | 0 | 35 |
+| `requestError` | 10 | 7 | 0 | 3 |
+| `notificationAccepted` | 5 | 5 | 0 | 0 |
+| `clientResponseAccepted` | 7 | 7 | 0 | 0 |
+| `responseEvent` | 12 | 12 | 0 | 0 |
 | `refreshCapability` | 44 | 44 | 0 | 0 |
 | `registrationAllowed` | 6 | 6 | 0 | 0 |
 | `decide` | 9 | 9 | 0 | 0 |
 | `restartWorker` | 8 | 8 | 0 | 0 |
 | `responseDecision` | 5 | 5 | 0 | 0 |
 | `fatalDecision` | 5 | 5 | 0 | 0 |
+| `documentAction` | 18 | 18 | 0 | 0 |
 | `cacheValid` | 10 | 10 | 0 | 0 |
 
 `lake -d audit build --wfail` rejects holes, missing theorems, vacuous hypotheses
@@ -104,8 +124,9 @@ and functions whose theorems refute no mutant. An equivalent mutant means equal
 outputs on the inputs tested, subject to the theorems' hypotheses; it is not a
 proof of equivalence.
 
-- `nix develop --command make audit`: audit the generated functions with `lake -d audit build --wfail`,
-  on the developer's machine after a change to one of them or its theorems.
+- `nix develop --command make audit`: audit the generated functions with `lake -d audit build --wfail`
+  and compare the results with the table above. Run it after a change to one of the functions
+  or its theorems, and update the table and the totals with the results. CI runs it on every change.
 - `nix develop --command make check`: build both backends, verify `lean/` and
   `.leanfran/rust/cache/` freshness, format, lint (Clippy and Ruff), check Lean
   proofs, run Rust unit/PBT/DST tests and protocol regressions, compare upstream
@@ -129,3 +150,6 @@ Use `minor` or `major` for a larger version bump.
 ```sh
 gh workflow run release.yml --repo conao3/rust-leansail --ref master -f version_bump=patch
 ```
+
+The workflow requires a successful CI run on the released commit. `Cargo.toml` holds the
+version, and `flake.nix` reads it from there.

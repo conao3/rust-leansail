@@ -10,7 +10,9 @@ def summarize(source, server, allow_incomplete=False):
         s for s in source["sessions"] if s["server"] == server and s["accepted"]
     ]
     if not allow_incomplete:
-        assert len(sessions) == source["repetitions"], "成功した反復が揃っていません"
+        assert len(sessions) == source["repetitions"], (
+            "some repetitions have no accepted session"
+        )
     assert len({s["repetition"] for s in sessions}) == len(sessions)
     if not sessions:
         return None
@@ -69,12 +71,12 @@ def summarize(source, server, allow_incomplete=False):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Mathlib の生の標本を集計し、応答の一致を検査する"
+        description="Summarize raw Mathlib samples and check response parity"
     )
     parser.add_argument(
         "--series",
         nargs=3,
-        metavar=("名前", "サーバー", "JSON"),
+        metavar=("NAME", "SERVER", "JSON"),
         action="append",
         required=True,
     )
@@ -87,12 +89,12 @@ def main():
     for name, server, path in args.series:
         if args.allow_incomplete and not Path(path).exists():
             series[name] = None
-            inputs[name] = {"status": "未計測"}
+            inputs[name] = {"status": "not measured"}
             counts[name] = {"accepted": 0, "rejected": 0}
             continue
         source = json.loads(Path(path).read_text())
         assert not source["perf"] and not source["profile"], (
-            "プロファイルの標本は通常計測と分けてください"
+            "keep profiled samples separate from normal measurements"
         )
         series[name] = summarize(source, server, args.allow_incomplete)
         counts[name] = {
@@ -150,7 +152,7 @@ def main():
             }
         )
         == 1
-    ), "異なるホストの標本は混ぜられません"
+    ), "samples from different hosts cannot be mixed"
     for relative in FILES:
         for method in METHODS:
             hashes = {
@@ -159,7 +161,7 @@ def main():
                 if s is not None
                 for h in s["files"][relative]["response_hashes"]
             }
-            assert len(hashes) == 1, (relative, method, "初回の応答が一致しません")
+            assert len(hashes) == 1, (relative, method, "first responses differ")
     output = {
         "inputs": inputs,
         "counts": counts,
@@ -173,7 +175,7 @@ def main():
     args.output.write_text(json.dumps(output, ensure_ascii=False, indent=2) + "\n")
 
     def header():
-        print("| 対象 | " + " | ".join(series) + " |")
+        print("| Target | " + " | ".join(series) + " |")
         print("|---|" + "---:|" * len(series))
 
     def row(label, values):
@@ -184,19 +186,22 @@ def main():
             + " | ".join(
                 f"{v['median_ms']:.3f} / {v['p95_ms']:.3f}"
                 if v is not None
-                else "未計測"
+                else "not measured"
                 for v in values
             )
             + " |"
         )
 
     header()
-    row("起動から最初の診断", [s["startup"] if s else None for s in series.values()])
+    row(
+        "startup to first diagnostics",
+        [s["startup"] if s else None for s in series.values()],
+    )
     for relative in FILES:
         print(f"\n{relative}\n")
         header()
         row(
-            "open から解析完了",
+            "open to analysis complete",
             [
                 s["files"][relative]["open_complete"] if s else None
                 for s in series.values()
@@ -211,7 +216,7 @@ def main():
                 ],
             )
         row(
-            "ハイライト初回",
+            "highlight, first",
             [
                 s["files"][relative]["requests"]["textDocument/documentHighlight"][
                     "first"
@@ -223,7 +228,7 @@ def main():
         )
         for kind in ["tail", "early"]:
             row(
-                f"編集 {kind}",
+                f"edit {kind}",
                 [
                     s["files"][relative]["edits"][kind] if s else None
                     for s in series.values()

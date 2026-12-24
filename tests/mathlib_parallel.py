@@ -42,7 +42,7 @@ def parallel_session(args, label, command, repetition):
     def finish(request_id):
         reply = client.response(request_id, timeout=args.timeout)
         if "error" in reply:
-            raise RuntimeError(f"要求が失敗しました: {reply}")
+            raise RuntimeError(f"request failed: {reply}")
         return reply.get("result")
 
     def wait_document(uri, version):
@@ -181,7 +181,7 @@ def parallel_session(args, label, command, repetition):
                     and n["params"]["uri"] == active["uri"]
                     and n["params"].get("version") == active["version"]
                 ]
-                assert diagnostics, "最新版の診断通知が届いていません"
+                assert diagnostics, "no diagnostics arrived for the latest version"
                 assert not [
                     d for d in diagnostics[-1]["diagnostics"] if d.get("severity") == 1
                 ], diagnostics[-1]
@@ -210,7 +210,7 @@ def parallel_session(args, label, command, repetition):
                         "response_hashes": hashes,
                     }
                 )
-                print(f"{label} {repetition}: {phase} {sample} の計測完了", flush=True)
+                print(f"{label} {repetition}: {phase} {sample} measured", flush=True)
         result["summary"] = {
             phase: {
                 method: stats(
@@ -229,7 +229,7 @@ def parallel_session(args, label, command, repetition):
             for phase in ["quiet", "busy"]
         }
         client.drain(0.3)
-        assert monitor.pss_samples, "PSS の標本を取得できませんでした"
+        assert monitor.pss_samples, "no PSS samples were collected"
         result["steady_pss"] = monitor.pss_samples[-1]
         finish(client.start("shutdown"))
         client.notify("exit")

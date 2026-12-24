@@ -45,13 +45,13 @@ def read_frame(stream, *, eof_ok=False):
         if not line:
             if not headers and eof_ok:
                 return None
-            raise EOFError("サーバーの標準出力が終了しました")
+            raise EOFError("server stdout closed")
         key, value = line.decode().split(":", 1)
         headers[key.lower()] = value.strip()
     size = int(headers["content-length"])
     body = read_exact(stream, size)
     if len(body) != size:
-        raise EOFError("LSP frame が途中で終了しました")
+        raise EOFError("truncated LSP frame")
     return json.loads(body)
 
 
@@ -134,7 +134,7 @@ class Client:
         while not predicate():
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise TimeoutError(f"受信待ちが期限を超えました: {self.errors}")
+                raise TimeoutError(f"timed out waiting for a message: {self.errors}")
             self.receive(remaining)
 
     def response(self, request_id, timeout=30):

@@ -13,7 +13,7 @@ Leansail checks its behavior against upstream `lean --server` from the same Lean
 | `nix develop --command make audit` | The audit of the leanfran theorems with leanassay, and that its results match the table in [AGENTS.md](../AGENTS.md) |
 | `nix build` | The packaged binary with its bundled backend |
 
-CI runs `make check`, `make audit`, `nix build` and `make check-protocol` on Linux. On macOS, it builds the package, which also runs the Rust tests, and runs `leansail doctor`. The parent-death signal is specific to Linux, so on macOS the host stops the backend only by closing its input and killing its process group. Since `make check` includes the checks of `make check-editors`, CI also runs the real editor checks. It caches the Nix store paths built from source (`.github/scripts/nix-cache.sh`) and the stamps of the audit modules that passed.
+CI runs `make check`, `make audit`, `nix build` and `make check-protocol` on Linux. On macOS, it builds the package, which also runs the Rust tests, and runs `leansail doctor`. The parent-death signal is specific to Linux, so on macOS the host stops the backend only by closing its input and killing its process group. Since `make check` includes the checks of `make check-editors`, CI also runs the real editor checks. It caches the Nix store paths built from source (`.github/scripts/nix-cache.sh`), the stamps of the audit modules that passed and the build of the audit package.
 
 ## What `make check` runs
 

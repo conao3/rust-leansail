@@ -1,8 +1,11 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
+use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -69,6 +72,66 @@ fn hash_file(path: &Path) -> io::Result<String> {
             break;
         }
         hash.update(&buffer[..length]);
+    }
+    Ok(hex(&hash.finalize()))
+}
+
+/// Runs `task` for every index below `count` on all CPUs and keeps the order.
+fn parallel_map<T: Send>(
+    count: usize,
+    task: impl Fn(usize) -> io::Result<T> + Sync,
+) -> io::Result<Vec<T>> {
+    let threads = thread::available_parallelism()
+        .map_or(1, |threads| threads.get())
+        .min(count);
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mut results = Vec::new();
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            if index >= count {
+                return Ok(results);
+            }
+            results.push((index, task(index)?));
+        }
+    };
+    let parts = thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
+        workers
+            .into_iter()
+            .map(|worker| worker.join().expect("hash worker panicked"))
+            .collect::<io::Result<Vec<_>>>()
+    })?;
+    let mut results: Vec<_> = parts.into_iter().flatten().collect();
+    results.sort_unstable_by_key(|(index, _)| *index);
+    Ok(results.into_iter().map(|(_, value)| value).collect())
+}
+
+const FORMAT_VERSION: u64 = 2;
+const PAYLOAD_CHUNK: usize = 8 * 1024 * 1024;
+
+/// Hashes the SHA-256 digests of the payload's chunks, which are computed in parallel.
+fn hash_payload(path: &Path) -> io::Result<String> {
+    let file = File::open(path)?;
+    let length = file.metadata()?.len();
+    let count = usize::try_from(length.div_ceil(PAYLOAD_CHUNK as u64)).map_err(io::Error::other)?;
+    let digests = parallel_map(count, |index| {
+        let start = index as u64 * PAYLOAD_CHUNK as u64;
+        let end = length.min(start + PAYLOAD_CHUNK as u64);
+        let mut hash = Sha256::new();
+        let mut buffer = [0u8; 64 * 1024];
+        let mut offset = start;
+        while offset < end {
+            let size = buffer.len().min((end - offset) as usize);
+            file.read_exact_at(&mut buffer[..size], offset)?;
+            hash.update(&buffer[..size]);
+            offset += size as u64;
+        }
+        Ok(hash.finalize())
+    })?;
+    let mut hash = Sha256::new();
+    for digest in digests {
+        hash.update(digest);
     }
     Ok(hex(&hash.finalize()))
 }
@@ -242,6 +305,53 @@ fn lock_commits(root: &Path) -> io::Result<File> {
     Ok(file)
 }
 
+/// A process in another PID namespace can look dead, so age is checked as well.
+const ABANDONED_AFTER: Duration = Duration::from_secs(60 * 60);
+
+/// Returns the session that owns a `snapshot.bin.<owner>.*` file.
+fn temporary_owner(name: &str) -> Option<libc::pid_t> {
+    let (owner, _) = name.strip_prefix("snapshot.bin.")?.split_once('.')?;
+    owner.parse().ok().filter(|owner| *owner > 0)
+}
+
+fn process_is_gone(pid: libc::pid_t) -> bool {
+    let result = unsafe { libc::kill(pid, 0) };
+    result != 0 && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+}
+
+/// Removes snapshots left by sessions that ended while saving.
+fn remove_abandoned_temporaries(root: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        let Some(owner) = entry.file_name().to_str().and_then(temporary_owner) else {
+            continue;
+        };
+        // Another session may commit or remove its file at any time.
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        let is_old = metadata
+            .modified()?
+            .elapsed()
+            .is_ok_and(|age| age >= ABANDONED_AFTER);
+        if metadata.is_file() && is_old && process_is_gone(owner) {
+            match fs::remove_file(entry.path()) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Encodes a path without loss. UTF-8 paths stay strings to keep existing keys valid.
+fn path_identity(path: &Path) -> Value {
+    match path.to_str() {
+        Some(path) => json!(path),
+        None => json!(path.as_os_str().as_bytes()),
+    }
+}
+
 struct TempCleanup<'a>(Option<&'a Path>);
 
 impl Drop for TempCleanup<'_> {
@@ -258,8 +368,21 @@ pub fn run(options: Options) -> io::Result<i32> {
         return Ok(1);
     }
     let root = cache_root()?;
+    if root.to_str().is_none() {
+        // The backend receives paths below the root as JSON strings.
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "index cache directory '{}' must be valid UTF-8",
+                root.display()
+            ),
+        ));
+    }
     if options.prepare_temp {
         ensure_secure_dir(&root)?;
+        if let Err(error) = remove_abandoned_temporaries(&root) {
+            eprintln!("leansail: failed to remove abandoned index snapshots: {error}");
+        }
         let owner_pid = options.parent_pid.unwrap_or_else(std::process::id);
         let temporary = root.join(format!("snapshot.bin.{owner_pid}.{}", std::process::id()));
         println!("{}", json!({"temporary": temporary, "root": root}));
@@ -271,15 +394,12 @@ pub fn run(options: Options) -> io::Result<i32> {
     let files = input["files"]
         .as_array()
         .ok_or_else(|| io::Error::other("index cache requires a file list"))?;
-    let mut entries = files
-        .iter()
-        .map(|path| {
-            let path = path
-                .as_str()
-                .ok_or_else(|| io::Error::other("index file path is not a string"))?;
-            Ok(json!([path, hash_file(Path::new(path))?]))
-        })
-        .collect::<io::Result<Vec<_>>>()?;
+    let mut entries = parallel_map(files.len(), |index| {
+        let path = files[index]
+            .as_str()
+            .ok_or_else(|| io::Error::other("index file path is not a string"))?;
+        Ok(json!([path, hash_file(Path::new(path))?]))
+    })?;
     entries.sort_by_key(|entry| entry[0].as_str().unwrap().to_owned());
     let working_directory = std::env::current_dir()?;
     let manifest = working_directory
@@ -294,7 +414,7 @@ pub fn run(options: Options) -> io::Result<i32> {
         "host": hash_file(&std::env::current_exe()?)?,
         "source_path": input["source_path"],
         "search_path": input["search_path"],
-        "working_directory": working_directory,
+        "working_directory": path_identity(&working_directory),
         "manifest": manifest,
         "schema": 1,
     });
@@ -335,7 +455,7 @@ pub fn run(options: Options) -> io::Result<i32> {
                 ));
             }
             fs::set_permissions(source, fs::Permissions::from_mode(0o600))?;
-            let digest = hash_file(source)?;
+            let digest = hash_payload(source)?;
             fs::rename(source, &payload)?;
             cleanup.0 = None;
             digest
@@ -347,11 +467,11 @@ pub fn run(options: Options) -> io::Result<i32> {
                     "index cache snapshot payload failed ownership or permission check",
                 ));
             }
-            hash_file(&payload)?
+            hash_payload(&payload)?
         };
         let value = json!({
             "key": key,
-            "version": 1,
+            "version": FORMAT_VERSION,
             "toolchain": toolchain,
             "payload_sha256": payload_sha256,
             "working_directory": identity["working_directory"],
@@ -398,12 +518,12 @@ pub fn run(options: Options) -> io::Result<i32> {
                 Some(cached_version),
                 Some(cached_toolchain),
                 Some(cached_payload),
-            ) => match hash_file(&payload) {
+            ) => match hash_payload(&payload) {
                 Ok(payload_hash) => model::cache_valid(
                     cached_files,
                     &key,
                     cached_version,
-                    1,
+                    FORMAT_VERSION,
                     cached_toolchain,
                     toolchain,
                     cached_payload,
@@ -481,6 +601,40 @@ mod tests {
         ] {
             assert_eq!(generation_limit(value.map(Into::into)), expected);
         }
+    }
+
+    #[test]
+    fn parallel_map_keeps_order_and_reports_errors() {
+        assert_eq!(
+            parallel_map(100, |index| Ok(index * 2)).unwrap(),
+            (0..100).map(|index| index * 2).collect::<Vec<_>>()
+        );
+        assert!(parallel_map(0, |_| Ok(())).unwrap().is_empty());
+        let failing = |index| match index {
+            70 => Err(io::Error::other("unreadable")),
+            _ => Ok(()),
+        };
+        assert!(parallel_map(100, failing).is_err());
+    }
+
+    #[test]
+    fn payload_hash_covers_every_chunk() {
+        let path = std::env::temp_dir().join(format!("leansail-payload-{}", std::process::id()));
+        let mut payload = vec![7u8; 2 * PAYLOAD_CHUNK + 5];
+        fs::write(&path, &payload).unwrap();
+        let original = hash_payload(&path).unwrap();
+        let chunks = Sha256::new()
+            .chain_update(Sha256::digest(vec![7u8; PAYLOAD_CHUNK]))
+            .chain_update(Sha256::digest(vec![7u8; PAYLOAD_CHUNK]))
+            .chain_update(Sha256::digest([7u8; 5]));
+        assert_eq!(original, hex(&chunks.finalize()));
+        for index in [0, PAYLOAD_CHUNK, 2 * PAYLOAD_CHUNK + 4] {
+            payload[index] ^= 1;
+            fs::write(&path, &payload).unwrap();
+            assert_ne!(original, hash_payload(&path).unwrap(), "{index}");
+            payload[index] ^= 1;
+        }
+        fs::remove_file(&path).unwrap();
     }
 
     #[test]

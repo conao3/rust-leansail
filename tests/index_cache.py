@@ -4,6 +4,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from mathlib import ROOT
@@ -93,6 +94,74 @@ def generation_limits(executable, directory):
     assert "failed to remove index cache generation" in stderr, stderr
     assert remaining() == kept | {saved[3], last}
     assert [path.name for path in saved[3].iterdir()] == ["notes.txt"]
+
+
+def abandoned_temporaries(executable, directory):
+    """Preparing a save removes old temporary files of sessions that are gone."""
+    cache_root = directory / "abandoned"
+    cache_root.mkdir(mode=0o700)
+    ended = subprocess.Popen(["true"])
+    ended.wait()
+    old = time.time() - 2 * 60 * 60
+
+    def temporary(name, age):
+        path = cache_root / name
+        path.touch()
+        os.utime(path, (age, age))
+        return path
+
+    removed = [
+        temporary(f"snapshot.bin.{ended.pid}.7", old),
+        temporary(f"snapshot.bin.{ended.pid}.7.tmp.{ended.pid}", old),
+    ]
+    kept = [
+        temporary(f"snapshot.bin.{ended.pid}.8", time.time()),
+        temporary(f"snapshot.bin.{os.getpid()}.7", old),
+        temporary("snapshot.bin.0.7", old),
+        temporary("snapshot.bin.notes", old),
+        temporary("notes.txt", old),
+    ]
+    subprocess.run(
+        [str(executable), "index-cache", "--prepare-temp"],
+        capture_output=True,
+        check=True,
+        env=dict(os.environ, LEANSAIL_INDEX_CACHE_DIR=str(cache_root)),
+    )
+    assert not any(path.exists() for path in removed)
+    assert all(path.exists() for path in kept)
+
+
+def non_utf8_directory(executable, directory, manifest):
+    """The cache works in a directory whose name is not UTF-8."""
+    projects = [os.fsencode(directory) + name for name in [b"/\xff", b"/\xfe"]]
+    try:
+        for project in projects:
+            os.mkdir(project)
+    except OSError:
+        return  # The file system accepts only UTF-8 names.
+    env = dict(os.environ, LEANSAIL_INDEX_CACHE_DIR=str(directory / "non-utf8-cache"))
+
+    def run(project, *args, check=True, env=env):
+        return subprocess.run(
+            [str(executable), "index-cache", *args],
+            input=json.dumps(manifest),
+            capture_output=True,
+            text=True,
+            check=check,
+            env=env,
+            cwd=project,
+        )
+
+    temporary = json.loads(run(projects[0], "--prepare-temp").stdout)["temporary"]
+    Path(temporary).write_text("snapshot")
+    run(projects[0], "--commit", "--payload", temporary)
+    assert json.loads(run(projects[0]).stdout)["valid"]
+    assert not json.loads(run(projects[1]).stdout)["valid"]
+
+    env = dict(env, LEANSAIL_INDEX_CACHE_DIR=os.fsdecode(projects[0]))
+    failed = run(directory, "--prepare-temp", check=False, env=env)
+    assert failed.returncode not in (0, 101), failed
+    assert "must be valid UTF-8" in failed.stderr, failed
 
 
 def main():
@@ -286,7 +355,7 @@ def main():
         metadata = payload.with_name("metadata.json")
         original = metadata.read_text()
         for key, value in [
-            ("version", 2),
+            ("version", 1),
             ("toolchain", "other version"),
             ("key", "other hash"),
         ]:
@@ -299,6 +368,8 @@ def main():
         os.chmod(metadata, 0o600)
         payload.write_bytes(b"corrupt!")
         os.chmod(payload, 0o600)
+        assert not inspect()["valid"]
+        payload.write_bytes(b"")
         assert not inspect()["valid"]
         payload.unlink()
         assert not inspect()["valid"]
@@ -324,8 +395,10 @@ def main():
             ), out
 
         generation_limits(executable, directory)
+        abandoned_temporaries(executable, directory)
+        non_utf8_directory(executable, directory, manifest)
     print(
-        "Index cache contents, version, toolchain, corruption, permissions, parent PID and generation limits passed"
+        "Index cache contents, version, toolchain, corruption, permissions, parent PID, generation limits, abandoned files and non-UTF-8 directories passed"
     )
 
 

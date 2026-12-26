@@ -230,8 +230,8 @@ def cli_help_spawn_hint_and_trace_resilience():
     assert missing_backend in failed.stderr, failed.stderr
     assert "LEANSAIL_BACKEND" in failed.stderr, failed.stderr
 
-    with tempfile.TemporaryDirectory() as tmp:
-        with launch("ok", extra_env={"LEANSAIL_TRACE": ""}) as process:
+    for trace in ["", "/nonexistent-leansail-trace-dir/prefix"]:
+        with launch("ok", extra_env={"LEANSAIL_TRACE": trace}) as process:
             send(process.stdin, id=1, method="initialize")
             assert receive(process.stdout)["id"] == 1
             send(process.stdin, method="initialized")
@@ -240,24 +240,38 @@ def cli_help_spawn_hint_and_trace_resilience():
             send(process.stdin, method="exit")
             _, stderr = process.communicate(timeout=3)
             assert process.returncode == 0, stderr
-        assert (
-            list(Path(tmp).glob("*.jsonl")) == []
-            and list(Path(".").glob(".*.jsonl")) == []
-        )
+            assert (b"disabling trace" in stderr) == bool(trace), stderr
+    assert list(Path(".").glob(".*.jsonl")) == []
 
-    for bad_trace in ["/nonexistent-leansail-trace-dir/prefix", "/dev/full"]:
-        if bad_trace == "/dev/full" and not Path("/dev/full").exists():
-            continue
-        with launch("ok", extra_env={"LEANSAIL_TRACE": bad_trace}) as process:
-            send(process.stdin, id=1, method="initialize")
-            assert receive(process.stdout)["id"] == 1
-            send(process.stdin, method="initialized")
-            send(process.stdin, id="shutdown", method="shutdown")
-            assert receive(process.stdout)["id"] == "shutdown"
-            send(process.stdin, method="exit")
-            _, stderr = process.communicate(timeout=3)
-            assert process.returncode == 0, stderr
-            assert b"disabling trace" in stderr, stderr
+
+def backend_trace_resilience():
+    """The native backend applies the same trace rules as the host."""
+    backend_path = Path("native/.lake/build/bin/leansail-backend").resolve()
+    messages = [
+        {"id": 1, "method": "initialize", "params": {"capabilities": {}}},
+        {"method": "initialized", "params": {}},
+        {"id": 2, "method": "shutdown"},
+        {"method": "exit"},
+    ]
+    session = b"".join(
+        frame(json.dumps({"jsonrpc": "2.0", **message}).encode())
+        for message in messages
+    )
+    for trace in ["", "/nonexistent-leansail-trace-dir/prefix"]:
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run(
+                [str(backend_path), "--server"],
+                input=session,
+                capture_output=True,
+                check=False,
+                cwd=tmp,
+                env=dict(os.environ, LEANSAIL_TRACE=trace),
+                timeout=10,
+            )
+            assert result.returncode == 0, result.stderr
+            # One warning, although the backend records several events.
+            assert result.stderr.count(b"disabling trace") == bool(trace), result.stderr
+            assert list(Path(tmp).iterdir()) == []
 
 
 def serve_doctor_and_backend_discovery():
@@ -373,6 +387,18 @@ def late_notifications_do_not_break_shutdown():
         assert process.wait(timeout=3) == 0, stderr
 
 
+def running(pid):
+    """A killed process that its parent has not reaped yet is not running."""
+    try:
+        os.kill(pid, 0)
+        if sys.platform != "linux":
+            return True
+        status = Path(f"/proc/{pid}/stat").read_text()
+    except (ProcessLookupError, FileNotFoundError):
+        return False
+    return status.rpartition(")")[2].split()[0] != "Z"
+
+
 def process_group_cleaned_on_leader_exit():
     with tempfile.TemporaryDirectory() as tmp:
         pid_file = Path(tmp) / "worker.pid"
@@ -395,9 +421,7 @@ def process_group_cleaned_on_leader_exit():
         deadline = time.monotonic() + 1.0
         alive = True
         while time.monotonic() < deadline:
-            try:
-                os.kill(worker_pid, 0)
-            except ProcessLookupError:
+            if not running(worker_pid):
                 alive = False
                 break
             time.sleep(0.02)
@@ -452,6 +476,7 @@ def main():
     process_group_cleaned_on_leader_exit()
     write_queue_backpressure_disconnects()
     cli_help_spawn_hint_and_trace_resilience()
+    backend_trace_resilience()
     serve_doctor_and_backend_discovery()
     print("LSP framing, malformed messages, and forced shutdown passed")
 

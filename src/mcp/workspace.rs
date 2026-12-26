@@ -171,7 +171,7 @@ impl Workspace {
                 .iter()
                 .map(|(uri, doc)| (uri, doc.version))
                 .collect();
-            return Ok(json!({"root":self.root,"versions":versions}));
+            return Ok(json!({"root":self.root.to_string_lossy(),"versions":versions}));
         }
         let relative = Path::new(args["path"].as_str().unwrap());
         if relative.is_absolute() {

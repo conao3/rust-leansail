@@ -29,7 +29,9 @@ jobs:
         run: .github/scripts/nix-cache.sh restore ~/.cache/leansail-nix
       - uses: actions/cache@v6.1.0
         with:
-          path: target/leankeel-audit
+          path: |
+            target/leankeel-audit
+            audit/.lake
           key: leankeel-audit-${{ hashFiles('audit/**', 'lean/**', 'leankeel.toml', 'flake.nix', 'flake.lock') }}
       - run: nix develop --command make check
       - run: nix develop --command make audit

@@ -103,3 +103,46 @@ fn stdio_session_uses_one_host_and_rolls_back_rejected_edits() {
     assert_eq!(content(12)["contents"], "good");
     assert_eq!(saved, "external");
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn status_reports_a_root_that_is_not_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let mut name = format!("leansail-mcp-root-{}-", std::process::id()).into_bytes();
+    name.push(0xff);
+    let root = std::env::temp_dir().join(std::ffi::OsStr::from_bytes(&name));
+    fs::create_dir(&root).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_leansail"))
+        .args([
+            "mcp",
+            "--backend",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/mock_mcp_backend.py"),
+        ])
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .current_dir(&root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    for request in [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+            "protocolVersion":"2025-06-18", "capabilities":{},
+            "clientInfo":{"name":"test","version":"1"}
+        }}),
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/call",
+            "params":{"name":"status","arguments":{}}}),
+    ] {
+        writeln!(input, "{request}").unwrap();
+    }
+    drop(input);
+    let output = child.wait_with_output().unwrap();
+    fs::remove_dir_all(root).unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let reply: Value = serde_json::from_str(stdout.lines().last().unwrap()).unwrap();
+    assert_eq!(reply["id"], 2);
+    assert_eq!(reply["result"]["isError"], false, "{reply}");
+}

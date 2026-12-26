@@ -8,6 +8,7 @@ mod gate;
 mod host;
 mod index_cache;
 mod lifecycle;
+mod mcp;
 mod recovery;
 mod toolchain;
 
@@ -45,6 +46,8 @@ enum Command {
     },
     /// Start the LSP host over stdio (short for `server run-server`)
     Serve(ServeOptions),
+    /// Serve Lean workspace tools over newline-delimited MCP stdio
+    Mcp(ServeOptions),
     /// Check the backend, the project toolchain and the index cache
     Doctor {
         #[command(flatten)]
@@ -94,6 +97,7 @@ fn main() -> std::process::ExitCode {
             command: ServerCommand::RunServer(options),
         }
         | Command::Serve(options) => serve(options),
+        Command::Mcp(options) => mcp::run(options),
         Command::Doctor { backend } => doctor::run(backend.backend),
         Command::IndexCache {
             commit,

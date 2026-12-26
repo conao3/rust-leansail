@@ -124,6 +124,8 @@ impl TerminalSummary {
 #[allow(dead_code)]
 pub(super) struct Violation {
     pub(super) reason: String,
+    pub(super) at_quiescence: bool,
+    pub(super) kept_edits: Vec<usize>,
     pub(super) schedule: Vec<usize>,
     pub(super) trace: Vec<String>,
 }
@@ -180,6 +182,9 @@ pub(super) fn explore(spec: &Spec, mode: SearchMode) -> ExploreReport {
         &mut trace,
         &mut report,
     );
+    if let Some(failure) = &mut report.violation {
+        shrink::minimize(spec, failure);
+    }
     report.elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
     report
 }
@@ -208,6 +213,8 @@ pub(super) fn dfs(
         if report.violation.is_none() {
             report.violation = Some(Violation {
                 reason,
+                at_quiescence: false,
+                kept_edits: Vec::new(),
                 schedule: schedule.clone(),
                 trace: trace.clone(),
             });
@@ -228,6 +235,8 @@ pub(super) fn dfs(
         {
             report.violation = Some(Violation {
                 reason,
+                at_quiescence: true,
+                kept_edits: Vec::new(),
                 schedule: schedule.clone(),
                 trace: trace.clone(),
             });
@@ -321,50 +330,14 @@ pub(super) fn dfs(
     }
 }
 
+mod shrink;
+
 pub(super) fn replay_schedule(
     spec: &Spec,
     schedule: &[usize],
 ) -> Result<Vec<String>, (String, Vec<String>)> {
-    let mut state = SimState::new(spec.cfg.clone());
-    let mut cur: Option<ActorId> = None;
-    let mut trace = Vec::new();
-    for &choice in schedule {
-        if let Err(reason) = (spec.always)(&state) {
-            return Err((reason, trace));
-        }
-        let mut enabled = state.enabled_actors();
-        if enabled.is_empty() {
-            break;
-        }
-        if let Some(c) = cur
-            && let Some(pos) = enabled.iter().position(|&a| a == c)
-        {
-            enabled.swap(0, pos);
-        }
-        let actor = enabled.get(choice).copied().unwrap_or_else(|| enabled[0]);
-        let meta = state.step(actor);
-        trace.push(meta.desc);
-        cur = Some(actor);
-    }
-    while !state.enabled_actors().is_empty() {
-        if let Err(reason) = (spec.always)(&state) {
-            return Err((reason, trace));
-        }
-        let mut enabled = state.enabled_actors();
-        if let Some(c) = cur
-            && let Some(pos) = enabled.iter().position(|&a| a == c)
-        {
-            enabled.swap(0, pos);
-        }
-        let actor = enabled[0];
-        let meta = state.step(actor);
-        trace.push(meta.desc);
-        cur = Some(actor);
-    }
-    if let Err(reason) = (spec.at_quiescence)(&state) {
-        return Err((reason, trace));
-    }
-    Ok(trace)
+    shrink::replay(spec, spec.cfg.clone(), schedule)
+        .map_err(|failure| (failure.reason, failure.trace))
 }
 
 pub(super) fn assert_full_matches_sleep_sets(

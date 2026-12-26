@@ -26,7 +26,7 @@ The checks are:
 - generated-code freshness checks on `lean/`, `.leanfran/rust/cache/` and `leanfran.manifest.json` (`make sync`, then `git diff --exit-code` and untracked file checks)
 - format and lint checks (`nix fmt -- --ci`, `ruff check tests`, `ruff format --check tests`, and `cargo clippy --all-targets -- -D warnings`)
 - 41 leanfran theorems (`16` lifecycle, `8` capabilities, `12` recovery, and `5` index cache) and 6 native backend equivalence theorems (`4` highlight, `1` completion, and `1` workspace symbols), followed by `leankeel` checks across `lean/LeanRustGen`, `audit/Audit`, `native/Leansail{Completion,Symbols,Trace,Highlight}.lean` (`leankeel.toml`), and `native/{Main,LeansailIndex}.lean` (`native/leankeel.toml`)
-- 44 Rust `#[test]` functions (`34` unit and deterministic property-based tests plus `10` in-process deterministic simulation tests in `src/dst/` comparing full exploration with Sleep Sets DPOR)
+- Rust unit and property tests, deterministic simulations comparing full exploration with Sleep Sets DPOR, and an offline MCP stdio session using a mock Lean backend (`tests/mcp.rs`)
 - Python unit tests for benchmarks, reports and the audit table (`tests/mathlib_upstream_report_test.py`, `tests/bench_mathlib_upstream_test.py` and `tests/audit_table_test.py`)
 - persistent index cache checks, including the limit on generations (`tests/index_cache.py`), workspace symbol parity checks (`tests/workspace_symbols.py`), and identifier completion parity checks (`tests/completion.py`)
 - 5 capability communication test cases (`tests/capabilities.py`, plus a Linux PID-namespace PID 1 session when user namespaces are available)
@@ -34,6 +34,12 @@ The checks are:
 - regression checks for the existing 11 request kinds, plus edits, UTF-16, multiple files, and lifecycle termination (`tests/baseline.py`)
 - semantic tokens checks: repeated requests on the same version, edits, reopening, UTF-16, and the transition from partial responses to completion, all compared against upstream (`tests/semantic_tokens.py`)
 - the checks of `make check-acceptance` (`tests/conformance.py` and `tests/recovery.py`) and `make check-editors` (`tests/editors.py`)
+
+## Replaying edit races
+
+When exploration finds a violation in a script with edits, the report includes `kept_edits`, `schedule`, and the replayed `trace`. Keep the setup and all non-edit actions. Retain only the `textDocument/didChange` actions whose zero-based original script indices occur in `kept_edits`. Pass the reduced spec and `schedule` to `replay_schedule`. Each choice indexes the enabled actors with the current actor first when enabled. After the prefix ends, replay chooses index zero until failure or quiescence.
+
+The shrinker searches ordered subsequences by total number of edits and explicit choices, preferring fewer edits on ties. It preserves the preemption bound, invariant phase and exact failure message. The search runs only on failure and can take exponential time for long scripts. Run `cargo test edit_race` to exercise both exploration and shrinking.
 
 ## Upstream protocol comparison
 

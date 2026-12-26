@@ -117,6 +117,28 @@ group (including its workers), and exits with status 255.
 | `LEANSAIL_INDEX_CACHE_GENERATIONS` | Number of index snapshots to keep per working directory (default: 3). Saving a snapshot removes older ones of the same directory. A Mathlib snapshot takes about 420 MiB. |
 | `LEANSAIL_TRACE` | File path prefix for per-PID JSONL timing traces (`<prefix>.<pid>.jsonl`). Empty values are ignored, and trace write failures disable tracing without interrupting the session. |
 
+## Coding agents over MCP
+
+Start `leansail mcp` in the project root. It accepts the same backend and shutdown options as `leansail serve`. Send one JSON-RPC message per line on stdin. After `initialize` and `notifications/initialized`, use `tools/list` and `tools/call`. The first tool call starts a single LSP host that keeps documents open until stdin closes.
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `status` | None | Workspace root and open document versions by URI |
+| `diagnostics` | `path` | Document version and diagnostics after elaboration |
+| `hover` | `path`, `line`, `character` | Lean hover result |
+| `goal_state` | `path`, `line`, `character` | Lean plain goals |
+| `apply_checked_edit` | `path`, `version`, `text` | Whether the edit was saved, current version and candidate diagnostics |
+
+Use workspace-relative paths to existing Lean files. Lines and UTF-16 character offsets start at zero. Results are JSON in MCP text content.
+
+Call `diagnostics` before editing and pass its version with the full replacement text. For example, a call for version 1 looks like this.
+
+```json
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"apply_checked_edit","arguments":{"path":"Example.lean","version":1,"text":"def answer : Nat := 42\n"}}}
+```
+
+The server checks the candidate in memory and saves it by atomic rename after receiving versioned diagnostics without errors. It checks the original file again before saving. A stale version, missing diagnostics, Lean error or concurrent file change yields `isError`. A rejected candidate restores the buffer with a new version. Query diagnostics again before retrying.
+
 ## Editor setup
 
 leansail is verified with Emacs 31.1 / Eglot 1.24.31 and the built-in LSP client of Neovim 0.12.6. Put `leansail` on PATH and open a file in a Lean 4.35.0 project. With dependency libraries, change the commands below to `lake env leansail serve`.
@@ -245,7 +267,7 @@ The native Watchdog manages per-file workers. This boundary stays in place based
 - **Upstream protocol comparison.** `make check-acceptance` sends the same documents and requests to `lean --server` and leansail and compares all 59 upstream protocol entries: 34 requests, 10 client notifications, 3 server→client requests, 2 server notifications and 10 Widget RPC calls. All 59 match.
 - **Real editors.** `make check-editors` drives pinned Emacs / Eglot and Neovim through startup, diagnostics, hover, go to definition, completion, goal display, continuous typing, close and reopen, and exit, and compares the results with upstream.
 - **LSP conformance.** The [lsp-touchstone](https://github.com/conao3/rust-lsp-touchstone) strict client checks a real session with 0 errors and 0 warnings on both sides.
-- **In-process deterministic simulation (`src/dst/`).** `cargo test` runs 44 Rust tests: 34 unit and deterministic property-based tests plus 10 in-process DST scenarios that cross-check exhaustive state-space exploration against Sleep Sets DPOR across concurrent edits, cancellations, FileWorker crashes (including in-flight fatal progress races), capability gating, Watchdog crashes, post-exit pipe closure and multi-file interleavings.
+- **In-process deterministic simulation (`src/dst/`).** `cargo test` runs unit and deterministic property-based tests plus 10 in-process DST scenarios that cross-check exhaustive state-space exploration against Sleep Sets DPOR across concurrent edits, cancellations, FileWorker crashes (including in-flight fatal progress races), capability gating, Watchdog crashes, post-exit pipe closure and multi-file interleavings.
 - **Transport, cancellation, and fault recovery.** Integration tests cover partial and multi-megabyte frames, 64 MiB frame limits, malformed messages, request ID reuse, cancellation during shutdown, persistent index cache permissions (`0700`) and parent-PID guards, and forced shutdown of a backend process group with child workers. Separate fault tests kill real FileWorker and Watchdog processes across 5 failure scenarios (`worker_idle`, `worker_pending`, `worker_inflight_race`, `watchdog_idle`, and `watchdog_pending`) and verify worker recovery and disconnect diagnostics.
 - **Proofs.** `make check` checks 41 leanfran theorems and 6 native backend equivalence theorems. After building them, it runs leankeel with all 6 deny rules on `lean/LeanRustGen`, `audit/Audit`, and `native/Leansail{Completion,Symbols,Trace,Highlight}.lean`, and with `native/leankeel.toml` on `native/{Main,LeansailIndex}.lean`. `make audit` audits the leanfran theorems with leanassay and checks the table of results in [AGENTS.md](AGENTS.md).
 

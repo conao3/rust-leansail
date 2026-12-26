@@ -827,3 +827,54 @@ fn dst_s8_multifile_scaling() {
         assert_sleep_sets_complete("S8b_multifile_with_edit(unbounded)", &spec_edit);
     }
 }
+
+#[test]
+fn edit_race_shrinks_edits_and_default_schedule_without_changing_failure() {
+    let mut spec = spec_s1_edit_race(None);
+    spec.cfg
+        .script
+        .push(ClientAction::Send(msg_did_change(URI_A, 3, "def a := 3")));
+    spec.at_quiescence = Box::new(|state| {
+        if state.editor_doc_revisions[URI_A] > 1 {
+            Err("edit failure".into())
+        } else {
+            Err("unrelated".into())
+        }
+    });
+    let failure = explore(&spec, SearchMode::Full).violation.unwrap();
+    assert_eq!(failure.reason, "edit failure");
+    assert!(failure.at_quiescence);
+    assert_eq!(failure.kept_edits, [1]);
+    assert!(failure.schedule.is_empty());
+    spec.cfg.script.pop();
+    let (reason, trace) = replay_schedule(&spec, &failure.schedule).unwrap_err();
+    assert_eq!(reason, failure.reason);
+    assert_eq!(trace, failure.trace);
+}
+
+#[test]
+fn edit_race_retains_necessary_interleaving() {
+    let mut spec = spec_s1_edit_race(None);
+    spec.always = Box::new(|state| {
+        if state.editor_doc_revisions[URI_A] > 1
+            && state.sometimes.contains("fresh_response_before_edit")
+        {
+            Err("early reply".into())
+        } else {
+            Ok(())
+        }
+    });
+    let failure = explore(&spec, SearchMode::SleepSets).violation.unwrap();
+    assert_eq!(failure.reason, "early reply");
+    assert!(!failure.at_quiescence);
+    assert!(!failure.schedule.is_empty());
+    assert_eq!(failure.kept_edits, [1]);
+    let (reason, trace) = replay_schedule(&spec, &failure.schedule).unwrap_err();
+    assert_eq!(reason, failure.reason);
+    assert_eq!(trace, failure.trace);
+    for i in 0..failure.schedule.len() {
+        let mut shorter = failure.schedule.clone();
+        shorter.remove(i);
+        assert!(replay_schedule(&spec, &shorter).is_ok());
+    }
+}

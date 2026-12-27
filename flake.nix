@@ -91,7 +91,7 @@
           packages.backend = backend;
           devShells.default = pkgs.mkShell {
             packages = [
-              inputs.leankeel.packages.${system}.default
+              (inputs.leankeel.packages.${system}.default.overrideAttrs { doCheck = false; })
               pkgs.cargo
               pkgs.rustc
               pkgs.rustfmt
@@ -104,8 +104,8 @@
               pkgs.emacs-nox
               pkgs.neovim
               inputs.leanfran.packages.${system}.leanfran
-              inputs.leanfran.packages.${system}.cargo-leanfran
-              inputs.touchstone.packages.${system}.default
+              (inputs.leanfran.packages.${system}.cargo-leanfran.overrideAttrs { doCheck = false; })
+              (inputs.touchstone.packages.${system}.default.overrideAttrs { doCheck = false; })
             ]
             ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.procps ];
             LEANFRAN_CLI = "${inputs.leanfran.packages.${system}.leanfran}/bin/leanfran";

@@ -1,5 +1,5 @@
 {
-  "source": "https://github.com/leanprover/lean4/blob/v4.35.0/src/Lean/Server/ProtocolOverview.lean",
+  "source": "https://github.com/leanprover/lean4/blob/v4.37.1/src/Lean/Server/ProtocolOverview.lean",
   "entries": [
     {
       "kind": "notification",

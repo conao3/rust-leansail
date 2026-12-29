@@ -8,7 +8,7 @@
   <a href="https://github.com/conao3/rust-leansail/actions/workflows/ci.yml"><img src="https://github.com/conao3/rust-leansail/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/conao3/rust-leansail" alt="License: Apache-2.0"></a>
   <a href="Cargo.toml"><img src="https://img.shields.io/badge/Rust-edition%202024-orange" alt="Rust edition 2024"></a>
-  <a href="lean-toolchain"><img src="https://img.shields.io/badge/Lean-v4.35.0-blue" alt="Lean v4.35.0"></a>
+  <a href="lean-toolchain"><img src="https://img.shields.io/badge/Lean-v4.37.1-blue" alt="Lean v4.37.1"></a>
   <a href="https://github.com/conao3/rust-leansail/stargazers"><img src="https://img.shields.io/github/stars/conao3/rust-leansail?style=flat" alt="GitHub stars"></a>
 </p>
 
@@ -25,20 +25,20 @@
 
 # leansail
 
-Large Lean 4 workspaces like Mathlib spend hundreds of milliseconds on repeated document highlights, completions, and workspace symbol queries while holding gigabytes of RAM. **leansail** is a drop-in replacement for `lean --server` in Lean 4.35.0 projects that pairs a Rust LSP host with an indexed native Lean backend and Lean-verified lifecycle rules.
+Large Lean 4 workspaces like Mathlib spend hundreds of milliseconds on repeated document highlights, completions, and workspace symbol queries while holding gigabytes of RAM. **leansail** is a drop-in replacement for `lean --server` in Lean 4.37.1 projects that pairs a Rust LSP host with an indexed native Lean backend and Lean-verified lifecycle rules.
 
 Every response body across all 59 upstream protocol entries matches `lean --server`, while repeated editor queries and project index startup run multiples faster with lower total memory (PSS).
 
 ## Quick start
 
-Install the Nix package (which bundles both the Rust host and the matching Lean 4.35.0 native backend) or install the Rust CLI from crates.io:
+Install the Nix package (which bundles both the Rust host and the matching Lean 4.37.1 native backend) or install the Rust CLI from crates.io:
 
 ```bash
 nix profile add github:conao3/rust-leansail
 # or: cargo install leansail  (requires native backend; see docs/reference.md)
 ```
 
-Start the LSP server over stdio from the root of a Lean 4.35.0 project (or wrap with `lake env` when using dependencies like Mathlib):
+Start the LSP server over stdio from the root of a Lean 4.37.1 project (or wrap with `lake env` when using dependencies like Mathlib):
 
 ```bash
 leansail serve
@@ -84,7 +84,7 @@ flowchart LR
     Backend <--> B[Lean worker B]
 ```
 
-The Rust host handles LSP framing, process supervision, and the leanfran-generated lifecycle gate. The native Lean backend (`native/Main.lean`) embeds upstream `Lean.Server` for Lean 4.35.0 and accelerates highlight, completion, symbol, and semantic-token lookups while keeping upstream worker isolation.
+The Rust host handles LSP framing, process supervision, and the leanfran-generated lifecycle gate. The native Lean backend (`native/Main.lean`) embeds upstream `Lean.Server` for Lean 4.37.1 and accelerates highlight, completion, symbol, and semantic-token lookups while keeping upstream worker isolation.
 
 ## Documentation
 

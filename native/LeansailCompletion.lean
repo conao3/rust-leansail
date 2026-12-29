@@ -72,26 +72,16 @@ structure PreparedHeader where
   selections : Array (Name × Name)
   valid : selections = headerMatches source query
 
-def reuseHeaderMatches (header : EligibleHeaderDecls) (query : HeaderQuery)
-    (cached : PreparedHeader) : Array (Name × Name) :=
-  if hq : query = cached.query then
-    if withPtrEq header cached.source
-        (fun _ => decide (headerMatches header query = cached.selections))
-        (fun h => by simp [h, cached.valid, hq]) then
-      cached.selections
-    else
-      headerMatches header query
+def reuseHeaderMatches (query : HeaderQuery) (cached : PreparedHeader) : Array (Name × Name) :=
+  if query = cached.query then
+    cached.selections
   else
-    headerMatches header query
+    headerMatches cached.source query
 
-theorem reuseHeaderMatches_eq (header : EligibleHeaderDecls) (query : HeaderQuery)
-    (cached : PreparedHeader) : reuseHeaderMatches header query cached = headerMatches header query := by
-  unfold reuseHeaderMatches
-  split
-  · by_cases h : headerMatches header query = cached.selections
-    · simp [withPtrEq, h]
-    · simp [withPtrEq, h]
-  · rfl
+theorem reuseHeaderMatches_eq (query : HeaderQuery) (cached : PreparedHeader) :
+    reuseHeaderMatches query cached = headerMatches cached.source query := by
+  by_cases hq : query = cached.query <;>
+    simp [reuseHeaderMatches, hq, cached.valid]
 
 initialize headerCache : Std.Mutex (Option PreparedHeader) ← Std.Mutex.new none
 
@@ -99,14 +89,18 @@ def completionTrace (event : String) (detail := "") : IO Unit := do
   if (← IO.getEnv "LEANSAIL_COMPLETION_PROFILE") == some "1" then
     leansailTrace event detail
 
-private def cachedHeaderMatches (header : EligibleHeaderDecls) (query : HeaderQuery) : IO (Array (Name × Name)) := do
+private def cachedHeaderMatches (header : EligibleHeaderDecls) (query : HeaderQuery) :
+    IO (Array (Name × Name) × EligibleHeaderDecls) := do
   headerCache.atomically do
     let cached ← get
     let prepared := match cached with
       | none => PreparedHeader.mk header query (headerMatches header query) rfl
-      | some cached => ⟨header, query, reuseHeaderMatches header query cached, reuseHeaderMatches_eq header query cached⟩
+      | some cached =>
+        { source := cached.source, query := query,
+          selections := reuseHeaderMatches query cached,
+          valid := reuseHeaderMatches_eq query cached }
     set (some prepared)
-    return prepared.selections
+    return (prepared.selections, prepared.source)
 
 private def cachedIdCompletionCore
     (ctx : ContextInfo)
@@ -140,7 +134,7 @@ private def cachedIdCompletionCore
       | .explicit .. => none
     id, danglingDot
   }
-  let selections ← cachedHeaderMatches header query
+  let (selections, header) ← cachedHeaderMatches header query
   completionTrace "completion_header_search_done" (toString selections.size)
   for (declName, bestLabel) in selections do
     RequestCancellation.check
@@ -161,15 +155,14 @@ private def cachedIdCompletionCore
       matchAtomic id alias danglingDot
     else
       false
-  let eligibleHeaderDecls ← getEligibleHeaderDecls env
   let addAlias (alias : Name) (declNames : List Name) : M Unit := do
     declNames.forM fun declName => do
-      if allowCompletion eligibleHeaderDecls env declName then
+      if allowCompletion header env declName then
         addUnresolvedCompletionItemForDecl (.mkSimple alias.getString!) declName
   for openDecl in ctx.openDecls do
     match openDecl with
     | OpenDecl.explicit openedId resolvedId =>
-      if allowCompletion eligibleHeaderDecls env resolvedId then
+      if allowCompletion header env resolvedId then
         if matchAtomic id openedId danglingDot then
           addUnresolvedCompletionItemForDecl (.mkSimple openedId.getString!) resolvedId
     | OpenDecl.simple ns _      =>

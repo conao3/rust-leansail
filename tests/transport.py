@@ -292,8 +292,8 @@ def serve_doctor_and_backend_discovery():
         for name in ["empty", "bin", "project"]:
             (root / name).mkdir()
         toolchain = root / "project/lean-toolchain"
-        toolchain.write_text("leanprover/lean4:v4.35.0\n")
-        script = f"#!{sys.executable}\nprint('Leansail backend (Lean 4.35.0)')\n"
+        toolchain.write_text("leanprover/lean4:v4.37.1\n")
+        script = f"#!{sys.executable}\nprint('Leansail backend (Lean 4.37.1)')\n"
         for path in [root / "empty/leansail-backend", root / "bin/leansail-backend"]:
             path.write_text(script)
             path.chmod(0o755)
@@ -324,7 +324,7 @@ def serve_doctor_and_backend_discovery():
         on_path = run(lone_host, "doctor", **options)
         assert on_path.returncode == 0 and "(PATH)" in on_path.stdout, on_path
 
-        toolchain.write_text("leanprover/lean4:v4.34.0\n")
+        toolchain.write_text("leanprover/lean4:v4.36.0\n")
         other_version = run(lone_host, "doctor", **options)
         assert other_version.returncode == 1, other_version
         assert "[error] project toolchain" in other_version.stdout, other_version
@@ -343,7 +343,7 @@ def serve_doctor_and_backend_discovery():
             warning = receive(process.stdout)
             assert warning["method"] == "window/showMessage", warning
             assert warning["params"]["type"] == 2, warning
-            assert "v4.34.0" in warning["params"]["message"], warning
+            assert "v4.36.0" in warning["params"]["message"], warning
             send(process.stdin, method="initialized")
             send(process.stdin, id="shutdown", method="shutdown")
             assert receive(process.stdout)["id"] == "shutdown"

@@ -1,6 +1,6 @@
 # Verification
 
-Leansail checks its behavior against upstream `lean --server` from the same Lean 4.35.0 toolchain. This page lists what each check covers, where it writes results and which differences it ignores.
+Leansail checks its behavior against upstream `lean --server` from the same Lean 4.37.1 toolchain. This page lists what each check covers, where it writes results and which differences it ignores.
 
 ## Commands
 
@@ -43,7 +43,7 @@ The shrinker searches ordered subsequences by total number of edits and explicit
 
 ## Upstream protocol comparison
 
-`make check-acceptance` starts `lean --server` and Leansail from the same Lean 4.35.0 and runs 59 upstream protocol entries against both:
+`make check-acceptance` starts `lean --server` and Leansail from the same Lean 4.37.1 and runs 59 upstream protocol entries against both:
 
 | Kind | Entries |
 | --- | ---: |
@@ -136,7 +136,7 @@ The editor checks use small Lean documents and edits that depend only on the sta
 
 ### Exit with Eglot
 
-Upstream Lean 4.35.0 accepts `exit` without parameters after `shutdown`. Eglot sends `exit` with `params: {}`. Upstream keeps waiting on that, and Eglot force-kills it after about 0.3 seconds.
+Upstream Lean 4.37.1 accepts `exit` without parameters after `shutdown`. Eglot sends `exit` with `params: {}`. Upstream keeps waiting on that, and Eglot force-kills it after about 0.3 seconds.
 
 After the lifecycle accepts `exit`, Leansail forwards the original frame and closes the backend's input. The backend also exits on EOF, so Eglot's notification ends it normally. The tests check all 3 forms of `params`: omitted, `{}` and `null`.
 

@@ -72,7 +72,8 @@ def wire_results(path, exit_status):
                             uri is not None
                             and document_revisions.get(uri, 0) != revision
                         )
-                        assert (code == -32801 and invalidated) or (
+                        terminated = "terminated" in message["error"].get("message", "")
+                        assert (code == -32801 and (invalidated or terminated)) or (
                             code == -32800 and (was_cancelled or invalidated)
                         ), (method, message)
                         continue

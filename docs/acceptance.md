@@ -1,6 +1,6 @@
 # Acceptance testing
 
-`nix develop --command make check` sends the same documents, capabilities and requests to `lean --server` from Lean 4.35.0 and to Leansail, and compares the 59 entries below. `make check-acceptance` runs only this comparison and the fault checks. CI runs both as part of `make check`.
+`nix develop --command make check` sends the same documents, capabilities and requests to `lean --server` from Lean 4.37.1 and to Leansail, and compares the 59 entries below. `make check-acceptance` runs only this comparison and the fault checks. CI runs both as part of `make check`.
 
 ## Scope of the comparison
 
@@ -82,7 +82,7 @@ Diagnostics are compared at the final version, and file progress by the completi
 
 `tests/conformance.py` sends `$/cancelRequest` for a hover that waits for analysis and checks `-32800`. It invalidates another waiting request with an edit and checks that Leansail returns `-32801`, that the latest hover returns `current : Bool`, and that no successful response arrives for the withdrawn request.
 
-Upstream Lean 4.35.0 may return `null` for a hover invalidated by an edit. Leansail compares the document identifier recorded when it accepted the request with the current one, and answers an invalidated request with `-32801`. Explicit cancellation and the hover on the latest version are compared with upstream, and requests invalidated by an edit use Leansail's own error condition.
+Upstream Lean 4.37.1 may return `null` for a hover invalidated by an edit. Leansail compares the document identifier recorded when it accepted the request with the current one, and answers an invalidated request with `-32801`. Explicit cancellation and the hover on the latest version are compared with upstream, and requests invalidated by an edit use Leansail's own error condition.
 
 `tests/recovery.py` kills real FileWorker and Watchdog processes with SIGKILL and checks 5 Leansail fault cases (`worker_idle`, `worker_pending`, `worker_inflight_race`, `watchdog_idle` and `watchdog_pending`) plus an upstream-only baseline (`upstream_worker`). For FileWorker faults, it checks the fatal file progress, `-32902` for requests on the crashed worker, the start of a worker with another PID, and that the version and contents after full and incremental edits are kept. Besides the idle case (`worker_idle`) and the pending case (`worker_pending`), it runs a race (`worker_inflight_race`) in which the next request precedes the fatal notification: an immediate empty `didChange` restores the worker without a stall. The upstream-only session checks that an ordinary request stays pending and is answered after a `didChange`.
 

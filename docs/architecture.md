@@ -43,7 +43,7 @@ processes cannot outlive the session. Linux also sets a parent-death signal on
 the backend. Native Lean still manages per-file workers during the session.
 
 The host sends the original exit frame before closing backend stdin. Lean
-4.35.0 may wait for EOF after receiving an exit notification with empty-object
+4.37.1 may wait for EOF after receiving an exit notification with empty-object
 params (Eglot uses this form).
 
 Lifecycle transitions come from the embedded Lean model. It determines whether

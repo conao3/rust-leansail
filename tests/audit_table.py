@@ -9,7 +9,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SUMMARY = re.compile(
     r"^(\d+) mutants: (\d+) killed, (\d+) holes, (\d+) untested, "
-    r"(\d+) equivalent, (\d+) timed out, (\d+) stillborn$"
+    r"(\d+) equivalent, (\d+) timed out, (\d+) stillborn"
+    r"(?:, (\d+) unwired, (\d+) errors)?$"
 )
 MUTANT = re.compile(r"^(\w+):?(?: :=)? ")
 ROW = re.compile(r"^\| `(\w+)` \| (\d+) \| (\d+) \| (\d+) \| (\d+) \|$", re.MULTILINE)
@@ -29,7 +30,9 @@ def audited(output):
             in_mutants = True
         elif match := SUMMARY.match(line):
             assert function is not None and function not in results, line
-            results[function] = tuple(map(int, match.groups()))
+            groups = list(map(int, match.groups(default="0")))
+            assert groups[7] == 0 and groups[8] == 0, line
+            results[function] = tuple(groups[:7])
             function = None
             in_mutants = False
         elif in_mutants and (match := MUTANT.match(line)):

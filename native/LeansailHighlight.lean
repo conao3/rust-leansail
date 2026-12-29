@@ -2,19 +2,18 @@ import Lean.Server.References
 
 open Lean Lean.Server
 
-def indexedModuleName? (modules : Array EffectiveImport) (index : ModuleIdx) : Option Name :=
-  modules[index.toNat]?.map (·.module)
+def indexedModuleName? (env : Environment) (index : ModuleIdx) : Option Name :=
+  env.header.moduleNames[index.toNat]?
 
-theorem indexedModuleName?_eq (modules : Array EffectiveImport) (index : ModuleIdx) :
-    indexedModuleName? modules index = (modules.map (·.module))[index]? := by
-  change modules[index.toNat]?.map (·.module) = (modules.map (·.module))[index.toNat]?
-  simp
+theorem indexedModuleName?_eq (env : Environment) (index : ModuleIdx) :
+    indexedModuleName? env index = env.allImportedModuleNames[index]? := by
+  rfl
 
 def indexedIdentOf (ci : Elab.ContextInfo) (info : Elab.Info) : Option (Lsp.RefIdent × Bool) := do
   let moduleFor (name : Name) : Option Name := do
     let some index := ci.env.getModuleIdxFor? name
       | ci.env.header.mainModule
-    indexedModuleName? ci.env.header.modules index
+    indexedModuleName? ci.env index
   match info with
   | .ofTermInfo ti => match ti.expr with
     | .const name .. =>
@@ -33,7 +32,7 @@ def indexedIdentOf (ci : Elab.ContextInfo) (info : Elab.Info) : Option (Lsp.RefI
 theorem indexedIdentOf_eq (ci : Elab.ContextInfo) (info : Elab.Info) :
     indexedIdentOf ci info = identOf ci info := by
   cases info <;> simp only [indexedIdentOf, identOf, getModuleContainingDecl?,
-    indexedModuleName?_eq, Environment.allImportedModuleNames, EnvironmentHeader.moduleNames] <;> rfl
+    indexedModuleName?_eq] <;> rfl
 
 def indexedFindReferences (text : FileMap) (trees : Array Elab.InfoTree) : Array Reference :=
   Id.run <| StateT.run' (s := #[]) do

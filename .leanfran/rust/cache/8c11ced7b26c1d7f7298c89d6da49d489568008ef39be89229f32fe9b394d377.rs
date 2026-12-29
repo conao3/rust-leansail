@@ -59,6 +59,7 @@ pub(crate) unsafe fn l_model_requestError(mut x_1: u8, mut x_2: u8) -> u8 {
 )]
 pub(crate) unsafe fn l_model_transition(mut x_1: u8, mut x_2: u8) -> Obj {
     let mut __frame = rt::PanicFrame::new();
+    let mut x_3: Obj = rt::lean_box(0);
     let mut x_4: Obj = rt::lean_box(0);
     let mut x_5: Obj = rt::lean_box(0);
     let mut x_6: Obj = rt::lean_box(0);
@@ -73,45 +74,57 @@ pub(crate) unsafe fn l_model_transition(mut x_1: u8, mut x_2: u8) -> Obj {
     let mut x_15: Obj = rt::lean_box(0);
     let mut x_16: Obj = rt::lean_box(0);
     let mut x_17: Obj = rt::lean_box(0);
-    let mut x_18: Obj = rt::lean_box(0);
     let mut __blk: u32 = 0;
     'body: loop {
         match __blk {
             0 => match x_2 as u32 {
                 0 => match x_1 as u32 {
                     0 => {
-                        x_5 = l_model_transition___closed__1();
+                        x_4 = l_model_transition___closed__1();
                         rt::check_pending_panic();
-                        __frame.transfer(x_5);
-                        return x_5;
+                        __frame.transfer(x_4);
+                        return x_4;
                     }
                     _ => {
-                        x_6 = rt::lean_box(0);
-                        __frame.own(x_6, 1);
-                        __frame.transfer(x_6);
-                        return x_6;
+                        x_5 = rt::lean_box(0);
+                        __frame.own(x_5, 1);
+                        __frame.transfer(x_5);
+                        return x_5;
                     }
                 },
                 1 => match x_1 as u32 {
                     1 => {
-                        x_7 = l_model_transition___closed__2();
+                        x_6 = l_model_transition___closed__2();
                         rt::check_pending_panic();
-                        __frame.transfer(x_7);
-                        return x_7;
+                        __frame.transfer(x_6);
+                        return x_6;
                     }
                     _ => {
-                        x_8 = rt::lean_box(0);
-                        __frame.own(x_8, 1);
-                        __frame.transfer(x_8);
-                        return x_8;
+                        x_7 = rt::lean_box(0);
+                        __frame.own(x_7, 1);
+                        __frame.transfer(x_7);
+                        return x_7;
                     }
                 },
                 2 => match x_1 as u32 {
                     1 => {
-                        x_9 = l_model_transition___closed__3();
+                        x_8 = l_model_transition___closed__3();
                         rt::check_pending_panic();
+                        __frame.transfer(x_8);
+                        return x_8;
+                    }
+                    _ => {
+                        x_9 = rt::lean_box(0);
+                        __frame.own(x_9, 1);
                         __frame.transfer(x_9);
                         return x_9;
+                    }
+                },
+                3 => match x_1 as u32 {
+                    2 => {
+                        {}
+                        __blk = 1;
+                        continue 'body;
                     }
                     _ => {
                         x_10 = rt::lean_box(0);
@@ -120,8 +133,8 @@ pub(crate) unsafe fn l_model_transition(mut x_1: u8, mut x_2: u8) -> Obj {
                         return x_10;
                     }
                 },
-                3 => match x_1 as u32 {
-                    2 => {
+                4 => match x_1 as u32 {
+                    3 => {
                         {}
                         __blk = 1;
                         continue 'body;
@@ -133,45 +146,32 @@ pub(crate) unsafe fn l_model_transition(mut x_1: u8, mut x_2: u8) -> Obj {
                         return x_11;
                     }
                 },
-                4 => match x_1 as u32 {
+                5 => match x_1 as u32 {
                     3 => {
-                        {}
-                        __blk = 1;
-                        continue 'body;
-                    }
-                    _ => {
-                        x_12 = rt::lean_box(0);
-                        __frame.own(x_12, 1);
+                        x_12 = l_model_transition___closed__4();
+                        rt::check_pending_panic();
                         __frame.transfer(x_12);
                         return x_12;
                     }
-                },
-                5 => match x_1 as u32 {
-                    3 => {
-                        x_13 = l_model_transition___closed__4();
-                        rt::check_pending_panic();
+                    _ => {
+                        x_13 = rt::lean_box(0);
+                        __frame.own(x_13, 1);
                         __frame.transfer(x_13);
                         return x_13;
-                    }
-                    _ => {
-                        x_14 = rt::lean_box(0);
-                        __frame.own(x_14, 1);
-                        __frame.transfer(x_14);
-                        return x_14;
                     }
                 },
                 6 => match x_1 as u32 {
                     4 => {
-                        x_15 = l_model_transition___closed__5();
+                        x_14 = l_model_transition___closed__5();
                         rt::check_pending_panic();
-                        __frame.transfer(x_15);
-                        return x_15;
+                        __frame.transfer(x_14);
+                        return x_14;
                     }
                     _ => {
-                        x_16 = rt::lean_box(0);
-                        __frame.own(x_16, 1);
-                        __frame.transfer(x_16);
-                        return x_16;
+                        x_15 = rt::lean_box(0);
+                        __frame.own(x_15, 1);
+                        __frame.transfer(x_15);
+                        return x_15;
                     }
                 },
                 7 => match x_1 as u32 {
@@ -181,25 +181,25 @@ pub(crate) unsafe fn l_model_transition(mut x_1: u8, mut x_2: u8) -> Obj {
                         continue 'body;
                     }
                     _ => {
-                        x_17 = rt::lean_box(0);
-                        __frame.own(x_17, 1);
-                        __frame.transfer(x_17);
-                        return x_17;
+                        x_16 = rt::lean_box(0);
+                        __frame.own(x_16, 1);
+                        __frame.transfer(x_16);
+                        return x_16;
                     }
                 },
                 8 => {
-                    x_18 = l_model_transition___closed__6();
+                    x_17 = l_model_transition___closed__6();
                     rt::check_pending_panic();
-                    __frame.transfer(x_18);
-                    return x_18;
+                    __frame.transfer(x_17);
+                    return x_17;
                 }
                 _ => rt::lean_internal_panic_unreachable(),
             },
             1 => {
-                x_4 = l_model_transition___closed__0();
+                x_3 = l_model_transition___closed__0();
                 rt::check_pending_panic();
-                __frame.transfer(x_4);
-                return x_4;
+                __frame.transfer(x_3);
+                return x_3;
             }
             _ => rt::lean_internal_panic_unreachable(),
         }

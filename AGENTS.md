@@ -91,8 +91,8 @@ The cache theorems protect the stored index identity:
 `.leanfran/rust/cache/` and `leanfran.manifest.json` from the embedded Lean blocks.
 Commit these generated files with their source; `cargo build` fails while they are out of date. The source-path hash identifies each generated module.
 
-`audit/` is a separate Lake package using Lean 4.35.0 and lean-leanassay at
-`da091b2d76c449ecb2894de1e7f9650c5a2edb0f`. Each embedded block has its own
+`audit/` is a separate Lake package using Lean 4.37.1 and lean-leanassay at
+`4cae4b77005175b03a18331412d5cf8cf6374286`. Each embedded block has its own
 audit module because the blocks share `namespace model`. Its targets are `transition`, `requestError`,
 `notificationAccepted`, `clientResponseAccepted`, `responseEvent`, `refreshCapability`,
 `registrationAllowed`, `decide`, `restartWorker`, `responseDecision`,

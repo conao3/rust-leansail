@@ -1,6 +1,6 @@
 # Editor Setup
 
-leansail is verified with Emacs 31.1 / Eglot 1.24.31 and the built-in LSP client of Neovim 0.12.6. Put `leansail` on `PATH` and open a file in a Lean 4.35.0 project. With dependency libraries (such as Mathlib), change the server command to `lake env leansail serve`.
+leansail is verified with Emacs 31.1 / Eglot 1.24.31 and the built-in LSP client of Neovim 0.12.6. Put `leansail` on `PATH` and open a file in a Lean 4.37.1 project. With dependency libraries (such as Mathlib), change the server command to `lake env leansail serve`.
 
 ## Emacs / Eglot
 

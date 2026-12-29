@@ -2,7 +2,7 @@
 
 ## Building the Native Backend (Cargo Installs)
 
-When installing via `cargo install leansail`, build the matching Lean 4.35.0 native backend from a checkout of this repository with Lean and Lake 4.35.0 on `PATH`:
+When installing via `cargo install leansail`, build the matching Lean 4.37.1 native backend from a checkout of this repository with Lean and Lake 4.37.1 on `PATH`:
 
 ```sh
 make -C native build
@@ -30,7 +30,7 @@ On older Nix versions, install with `nix profile install github:conao3/rust-lean
 - `leansail mcp`: runs the MCP server over stdio JSON-RPC.
 - `leansail doctor`: checks the backend binary, the project's `lean-toolchain`, and the index cache directory. Exits with status 1 on failure.
 
-When the project's `lean-toolchain` names a Lean version other than 4.35.0, leansail displays a single warning in the editor and keeps running.
+When the project's `lean-toolchain` names a Lean version other than 4.37.1, leansail displays a single warning in the editor and keeps running.
 
 By default, the host gives the backend 5 seconds to drain and exit after the client sends `exit` or closes stdin. Override the grace period with:
 

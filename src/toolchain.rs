@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-pub const SUPPORTED_LEAN: &str = "4.35.0";
+pub const SUPPORTED_LEAN: &str = "4.37.1";
 
 pub struct Project {
     pub file: PathBuf,
@@ -93,14 +93,14 @@ mod tests {
     #[test]
     fn only_a_different_version_is_unsupported() {
         for (toolchain, unsupported) in [
-            ("leanprover/lean4:v4.35.0", false),
-            ("leanprover/lean4:4.35.0", false),
-            ("v4.35.0", false),
+            ("leanprover/lean4:v4.37.1", false),
+            ("leanprover/lean4:4.37.1", false),
+            ("v4.37.1", false),
             ("my-local-build", false),
             ("leanprover/lean4:stable", false),
             ("", false),
-            ("leanprover/lean4:v4.34.0", true),
-            ("leanprover/lean4:v4.35.0-rc1", true),
+            ("leanprover/lean4:v4.36.0", true),
+            ("leanprover/lean4:v4.37.1-rc1", true),
             ("leanprover/lean4:nightly-2026-12-01", true),
         ] {
             let project = Project {
@@ -130,11 +130,11 @@ mod tests {
         let root = std::env::temp_dir().join(format!("leansail toolchain {}", std::process::id()));
         let nested = root.join("nested");
         std::fs::create_dir_all(&nested).unwrap();
-        std::fs::write(root.join("lean-toolchain"), "leanprover/lean4:v4.34.0\n").unwrap();
+        std::fs::write(root.join("lean-toolchain"), "leanprover/lean4:v4.36.0\n").unwrap();
         let uri = format!("file://{}", nested.display()).replace(' ', "%20");
         let warning = project_warning(&json!({"params":{"rootUri":uri}})).unwrap();
-        assert!(warning.contains("leanprover/lean4:v4.34.0"), "{warning}");
-        std::fs::write(nested.join("lean-toolchain"), "leanprover/lean4:v4.35.0\n").unwrap();
+        assert!(warning.contains("leanprover/lean4:v4.36.0"), "{warning}");
+        std::fs::write(nested.join("lean-toolchain"), "leanprover/lean4:v4.37.1\n").unwrap();
         assert_eq!(project_warning(&json!({"params":{"rootUri":uri}})), None);
         assert_eq!(project_warning(&json!({"params":{"rootUri":null}})), None);
         std::fs::remove_dir_all(&root).unwrap();

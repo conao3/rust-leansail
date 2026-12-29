@@ -103,7 +103,7 @@ jobs:
 
   darwin:
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: cachix/install-nix-action@v32.1.1

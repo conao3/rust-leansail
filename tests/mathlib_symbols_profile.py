@@ -2,7 +2,7 @@ import argparse
 import os
 from pathlib import Path
 
-from mathlib import ROOT, run
+from mathlib import ROOT, native_files
 from mathlib_trace import build_backend, replace
 
 BASELINE_HANDLER = """def handleWorkspaceSymbol (p : WorkspaceSymbolParams) : ReaderT ReferenceRequestContext IO (Array SymbolInformation) := do
@@ -83,17 +83,7 @@ def main():
     if args.revision:
         source_dir = args.output.resolve() / "source"
         source_dir.mkdir(parents=True, exist_ok=True)
-        for name in [
-            "Main.lean",
-            "LeansailIndex.lean",
-            "LeansailTrace.lean",
-            "lakefile.toml",
-        ]:
-            source = run(
-                ["git", "show", f"{args.revision}:native/{name}"],
-                ROOT,
-                capture_output=True,
-            ).stdout
+        for name, source in native_files(args.revision).items():
             (source_dir / name).write_text(source)
     transform = (
         (lambda text: profile_watchdog(text, bool(args.revision)))

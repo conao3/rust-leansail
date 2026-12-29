@@ -4,7 +4,6 @@ import json
 import math
 import os
 import platform
-import shutil
 import signal
 import statistics
 import subprocess
@@ -74,21 +73,38 @@ def prepare(workspace):
         )
 
 
+def native_files(revision=None):
+    if revision:
+        names = run(
+            ["git", "ls-tree", "--name-only", f"{revision}:native"],
+            ROOT,
+            capture_output=True,
+        ).stdout.splitlines()
+        return {
+            name: run(
+                ["git", "show", f"{revision}:native/{name}"],
+                ROOT,
+                capture_output=True,
+            ).stdout
+            for name in names
+            if name.endswith(".lean") or name == "lakefile.toml"
+        }
+    paths = sorted(
+        path
+        for path in (ROOT / "native").iterdir()
+        if path.suffix == ".lean" or path.name == "lakefile.toml"
+    )
+    return {path.name: path.read_text() for path in paths}
+
+
 def build_backend():
     directory = ROOT / "target/mathlib-backend"
     directory.mkdir(parents=True, exist_ok=True)
-    for name in [
-        "Main.lean",
-        "LeansailTrace.lean",
-        "LeansailIndex.lean",
-        "LeansailSymbols.lean",
-        "LeansailCompletion.lean",
-        "lakefile.toml",
-    ]:
-        source = ROOT / "native" / name
+    for name, source in native_files().items():
         target = directory / name
-        if not target.exists() or target.read_bytes() != source.read_bytes():
-            shutil.copyfile(source, target)
+        data = source.encode()
+        if not target.exists() or target.read_bytes() != data:
+            target.write_bytes(data)
     run(["lake", "build"], directory)
     source_directory = directory / ".lake/build/src"
     source_directory.mkdir(parents=True, exist_ok=True)

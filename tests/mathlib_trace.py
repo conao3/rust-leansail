@@ -23,6 +23,8 @@ def build_backend(source_dir=None, target=None, watchdog_transform=None):
     source = prefix / "src/lean/Lean/Server"
     target = target or ROOT / "target/mathlib-trace-backend"
     target.mkdir(parents=True, exist_ok=True)
+    for source_path in sorted(source_dir.glob("*.lean")):
+        (target / source_path.name).write_bytes(source_path.read_bytes())
     hashes = {}
     for module in ["Watchdog", "FileWorker"]:
         original = (source / f"{module}.lean").read_text()
@@ -107,17 +109,6 @@ def build_backend(source_dir=None, target=None, watchdog_transform=None):
         '  if (← IO.getEnv "LEANSAIL_BENCH_SKIP_INDEX") == some "1" then\n    leansailTrace "index_skipped"\n    return\n  if (← IO.getEnv "LEANSAIL_BENCH_SKIP_CACHE") == some "1" then\n    return ← startLoadingReferences referenceData\n  let some helper ← IO.getEnv "LEANSAIL_INDEX_HELPER"',
     )
     (target / "LeansailIndex.lean").write_text(index)
-    (target / "LeansailTrace.lean").write_bytes(
-        (source_dir / "LeansailTrace.lean").read_bytes()
-    )
-    if (source_dir / "LeansailSymbols.lean").exists():
-        (target / "LeansailSymbols.lean").write_bytes(
-            (source_dir / "LeansailSymbols.lean").read_bytes()
-        )
-    if (source_dir / "LeansailCompletion.lean").exists():
-        (target / "LeansailCompletion.lean").write_bytes(
-            (source_dir / "LeansailCompletion.lean").read_bytes()
-        )
     (target / "lakefile.toml").write_text(
         (source_dir / "lakefile.toml").read_text()
         + '\n[[lean_lib]]\nname = "BenchWatchdog"\n\n[[lean_lib]]\nname = "BenchFileWorker"\n'

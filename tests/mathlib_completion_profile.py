@@ -4,46 +4,15 @@ import json
 import os
 from pathlib import Path
 
-from mathlib import ROOT, run
+from mathlib import native_files, run
 from mathlib_trace import replace
 
 
 def build(prefix, output, revision=None, profile=False):
     output.mkdir(parents=True, exist_ok=True)
-    names = [
-        "Main.lean",
-        "LeansailIndex.lean",
-        "LeansailSymbols.lean",
-        "LeansailTrace.lean",
-        "lakefile.toml",
-    ]
-    has_completion = (
-        bool(
-            run(
-                [
-                    "git",
-                    "ls-tree",
-                    "--name-only",
-                    revision,
-                    "native/LeansailCompletion.lean",
-                ],
-                ROOT,
-                capture_output=True,
-            ).stdout
-        )
-        if revision
-        else (ROOT / "native/LeansailCompletion.lean").exists()
-    )
-    if has_completion:
-        names.append("LeansailCompletion.lean")
-    for name in names:
-        source = (
-            run(
-                ["git", "show", f"{revision}:native/{name}"], ROOT, capture_output=True
-            ).stdout
-            if revision
-            else (ROOT / "native" / name).read_text()
-        )
+    sources = native_files(revision)
+    has_completion = "LeansailCompletion.lean" in sources
+    for name, source in sources.items():
         (output / name).write_text(source)
     if profile and not has_completion:
         hashes = {}
